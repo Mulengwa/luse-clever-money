@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from datetime import datetime, timezone
 import sqlite3
 import shutil
 import tempfile
@@ -432,6 +433,11 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
     the newest calculation.
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    backup_path = None
+    if db_path.exists():
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup_path = db_path.with_name(f"{db_path.stem}.pre_update_{stamp}{db_path.suffix}")
+        shutil.copy2(db_path, backup_path)
     table_specs = {
         "PowerBI_Prices": ("Date", "Ticker"),
         "Validation": ("Date",),
@@ -468,6 +474,17 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
                 combined = combined.drop_duplicates(keys, keep="last")
             combined = combined.sort_values([c for c in keys if c in combined.columns]).reset_index(drop=True)
             combined.to_sql(sql_table, con, if_exists="replace", index=False)
+        # Recreate indexes after pandas' replace-table writes, which otherwise
+        # drop the old indexes as a side effect.
+        con.executescript("""
+            CREATE INDEX IF NOT EXISTS idx_powerbi_prices_date_ticker ON PowerBI_Prices(Date, Ticker);
+            CREATE INDEX IF NOT EXISTS idx_powerbi_prices_date ON PowerBI_Prices(Date);
+            CREATE INDEX IF NOT EXISTS idx_validation_date ON Validation(Date);
+            CREATE INDEX IF NOT EXISTS idx_lasi_trend_date ON LASI_Trend(Date);
+            CREATE INDEX IF NOT EXISTS idx_company_master_ticker ON CompanyMaster(ticker);
+            CREATE INDEX IF NOT EXISTS idx_fx_diagnostics_date_ticker ON FX_Diagnostics(Date, Ticker);
+            CREATE INDEX IF NOT EXISTS idx_daily_dashboard_snapshot_date ON Daily_Dashboard_Snapshot(Date);
+        """)
         con.execute(
             "INSERT INTO _luse_metadata(key, value) VALUES('last_run_utc', datetime('now')) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value"
@@ -544,6 +561,8 @@ def main() -> None:
     print(f"\nDashboard refreshed: {args.dashboard}")
     print(f"SQLite history database: {args.db}")
     print("Daily dashboard snapshot upserted to SQLite: Daily_Dashboard_Snapshot")
+    if backup_path:
+        print(f"Pre-update SQLite backup: {backup_path}")
     if args.export:
         print(f"Separate export written: {args.export}")
     if datasets["_fx_missing"]:
