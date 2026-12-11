@@ -38,3 +38,38 @@ CREATE INDEX IF NOT EXISTS idx_company_master_ticker
 -- SELECT MIN(Date), MAX(Date), COUNT(*) FROM PowerBI_Prices;
 -- SELECT Date, COUNT(*) FROM PowerBI_Prices GROUP BY Date ORDER BY Date DESC;
 -- SELECT Date, Ticker, COUNT(*) FROM PowerBI_Prices GROUP BY Date, Ticker HAVING COUNT(*) > 1;
+
+
+-- Daily FX audit trail for USD-denominated observations (including REIZ).
+CREATE TABLE IF NOT EXISTS FX_Diagnostics (
+    Date TEXT NOT NULL,
+    Ticker TEXT NOT NULL,
+    usdzmw REAL,
+    fx_missing INTEGER NOT NULL,
+    PRIMARY KEY (Date, Ticker)
+);
+CREATE INDEX IF NOT EXISTS idx_fx_diagnostics_date_ticker
+    ON FX_Diagnostics(Date, Ticker);
+
+-- One durable snapshot per report date. JSON columns preserve the dashboard's
+-- ranked lists so prior daily dashboards can be reconstructed and reviewed.
+CREATE TABLE IF NOT EXISTS Daily_Dashboard_Snapshot (
+    Date TEXT PRIMARY KEY NOT NULL,
+    LASI REAL,
+    LASIChange REAL,
+    Advancers INTEGER,
+    Decliners INTEGER,
+    Unchanged INTEGER,
+    TurnoverZMW REAL,
+    SummedContribution REAL,
+    SummedContribution_ScenarioB REAL,
+    ContributionResidual REAL,
+    ContributionResidual_ScenarioB REAL,
+    ResidualNote TEXT,
+    TopGainersJSON TEXT,
+    TopDeclinersJSON TEXT,
+    ContributionDriversJSON TEXT,
+    SnapshotVersion TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_daily_dashboard_snapshot_date
+    ON Daily_Dashboard_Snapshot(Date);
