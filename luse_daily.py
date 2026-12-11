@@ -416,7 +416,8 @@ def make_daily_dashboard_snapshot(datasets: dict[str, pd.DataFrame]) -> pd.DataF
     def records(frame):
         keep = [c for c in ["Ticker", "company", "Price", "Return_Safe", "Volume",
                             "IndexWeight", "ContributionPoints"] if c in frame.columns]
-        return json.dumps(frame[keep].where(pd.notna(frame[keep]), None).to_dict("records"), default=str)
+        clean = frame[keep].astype(object).where(pd.notna(frame[keep]), None)
+        return json.dumps(clean.to_dict("records"), default=str, allow_nan=False)
     return pd.DataFrame([{
         "Date": report_date,
         "LASI": v.get("LASI"),
