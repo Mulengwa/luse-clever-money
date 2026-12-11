@@ -99,3 +99,13 @@ jobs:
               after.close()
           print("Full workbook/SQLite pipeline test passed.")
           PY
+      - name: Package tested project
+        run: |
+          zip -r LuSE_Clever_Money_tested.zip . -x ".git/*" "__pycache__/*" "*.pyc"
+      - name: Upload tested project ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LuSE-Clever-Money-tested
+          path: LuSE_Clever_Money_tested.zip
+          if-no-files-found: error
+          retention-days: 7
