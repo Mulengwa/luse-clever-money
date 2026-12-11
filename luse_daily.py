@@ -136,12 +136,12 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     prices = prices.merge(master[["ticker", "currency"]], on="ticker", how="left")
     if fx is not None:
         prices = prices.merge(fx, on="date", how="left")
-        prices["usdzmw"] = prices["usdzmw"].ffill().bfill()
     else:
-        prices["usdzmw"] = 21.00
-
+        prices["usdzmw"] = np.nan
+    prices["fx_required"] = prices["currency"].astype(str).str.upper().eq("USD")
+    prices["fx_missing"] = prices["fx_required"] & prices["usdzmw"].isna()
     prices["price_zmw"] = np.where(
-        prices["currency"].eq("USD"), prices["price"] * prices["usdzmw"], prices["price"]
+        prices["fx_required"], prices["price"] * prices["usdzmw"], prices["price"]
     )
 
     dates = index["date"].tolist()
@@ -184,14 +184,18 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     total_mcap = mcap.sum(axis=1)
     weight = mcap.div(total_mcap, axis=0)
 
-    index_shares = shares.copy()
-    index_shares["SHOP"] = 2_700_000
-    index_mcap = price_p.mul(index_shares[tickers], axis=1)
-    index_weight = index_mcap.div(index_mcap.sum(axis=1), axis=0)
+    index_shares_a = shares.copy()
+    index_shares_a["SHOP"] = 2_700_000
+    index_shares_b = shares.copy()
+    index_mcap_a = price_p.mul(index_shares_a[tickers], axis=1)
+    index_mcap_b = price_p.mul(index_shares_b[tickers], axis=1)
+    index_weight_a = index_mcap_a.div(index_mcap_a.sum(axis=1), axis=0)
+    index_weight_b = index_mcap_b.div(index_mcap_b.sum(axis=1), axis=0)
 
     ret = price_p.pct_change(fill_method=None)
     lasi = index.set_index("date")["lasi"].reindex(dates)
-    contrib = index_weight.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
+    contrib_a = index_weight_a.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
+    contrib_b = index_weight_b.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
 
     def long_df(df: pd.DataFrame, name: str) -> pd.DataFrame:
         # Explicitly select the legacy stack implementation so this remains
@@ -206,9 +210,11 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     out = out.merge(long_df(vol_p, "Volume"), on=["date", "Ticker"])
     out = out.merge(long_df(mcap, "MarketCap"), on=["date", "Ticker"])
     out = out.merge(long_df(weight, "Weight"), on=["date", "Ticker"])
-    out = out.merge(long_df(index_weight, "IndexWeight"), on=["date", "Ticker"])
+    out = out.merge(long_df(index_weight_a, "IndexWeight"), on=["date", "Ticker"])
+    out = out.merge(long_df(index_weight_b, "IndexWeight_ScenarioB"), on=["date", "Ticker"])
     out = out.merge(long_df(ret, "Return"), on=["date", "Ticker"])
-    out = out.merge(long_df(contrib, "ContributionPoints"), on=["date", "Ticker"])
+    out = out.merge(long_df(contrib_a, "ContributionPoints"), on=["date", "Ticker"])
+    out = out.merge(long_df(contrib_b, "ContributionPoints_ScenarioB"), on=["date", "Ticker"])
     out = out.merge(
         master[["ticker", "company", "sector", "currency", "shares"]].rename(columns={"ticker": "Ticker"}),
         on="Ticker",
@@ -233,12 +239,14 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
             "Date": dates,
             "LASI": lasi.values,
             "LASIChange": lasi.diff().values,
-            "SummedContribution": contrib.sum(axis=1).values,
+            "SummedContribution": contrib_a.sum(axis=1).values,
+            "SummedContribution_ScenarioB": contrib_b.sum(axis=1).values,
             "ComputedMarketCap": total_mcap.values,
             "OfficialMarketCap": index.set_index("date")["official_mcap"].reindex(dates).values,
         }
     )
     val["ContributionResidual"] = val["LASIChange"] - val["SummedContribution"]
+    val["ContributionResidual_ScenarioB"] = val["LASIChange"] - val["SummedContribution_ScenarioB"]
     val["MarketCapDiffPct"] = (val["ComputedMarketCap"] / val["OfficialMarketCap"] - 1) * 100
     val["ResidualPctOfMove"] = (val["ContributionResidual"].abs() / val["LASIChange"].abs()).replace([np.inf, -np.inf], np.nan)
     fx_missing_by_date = prices.loc[prices["fx_missing"]].groupby("date").size()
@@ -259,6 +267,9 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
         "Contribution": latest,
         "Validation": val,
         "CompanyMaster": master,
+        "FX_Diagnostics": prices.loc[prices["fx_required"]].groupby(["date", "ticker"], as_index=False).agg(
+            FXRate=("usdzmw", "last"), MissingFX=("fx_missing", "max")
+        ).rename(columns={"date": "Date", "ticker": "Ticker"}),
         "LASI Trend": trend,
         "_latest": latest,
         "_validation": val,
@@ -459,6 +470,8 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
         "Validation": ("Date",),
         "LASI Trend": ("Date",),
         "CompanyMaster": ("ticker",),
+        "Daily_Dashboard_Snapshot": ("Date",),
+        "FX_Diagnostics": ("Date", "Ticker"),
     }
     with sqlite3.connect(db_path) as con:
         con.execute(
@@ -513,7 +526,7 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
         for table_name in table_specs:
             sql_table = table_name.replace(" ", "_")
             merged[table_name] = pd.read_sql_query(f'SELECT * FROM "{sql_table}"', con)
-    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend", "Daily_Dashboard_Snapshot"]:
+    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend", "Daily_Dashboard_Snapshot", "FX_Diagnostics"]:
         if "Date" in merged[table_name].columns:
             merged[table_name]["Date"] = pd.to_datetime(merged[table_name]["Date"], errors="coerce")
     latest_date = merged["PowerBI_Prices"]["Date"].max()
@@ -577,12 +590,10 @@ def main() -> None:
     print(f"\nDashboard refreshed: {args.dashboard}")
     print(f"SQLite history database: {args.db}")
     print("Daily dashboard snapshot upserted to SQLite: Daily_Dashboard_Snapshot")
-    if backup_path:
-        print(f"Pre-update SQLite backup: {backup_path}")
     if args.export:
         print(f"Separate export written: {args.export}")
     if datasets["_fx_missing"]:
-        print("\nWARNING: No usable FX rate found. Used 21.00 for REIZ conversion.")
+        print("\nWARNING: No usable FX rate found for USD-denominated securities; affected converted prices and contributions are unavailable.")
     print(f"Latest report date: {pd.Timestamp(latest_date):%d %B %Y}")
 
 
