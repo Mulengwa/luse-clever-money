@@ -96,6 +96,7 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
             fx_try = fx_try.rename(columns={rate_col: "usdzmw"})
             fx_try["usdzmw"] = pd.to_numeric(fx_try["usdzmw"], errors="coerce")
             fx_try = fx_try.dropna(subset=["date", "usdzmw"])[["date", "usdzmw"]]
+            fx_try = fx_try.sort_values("date").drop_duplicates("date", keep="last")
             if not fx_try.empty:
                 fx, fx_missing = fx_try, False
                 break
@@ -240,9 +241,13 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     val["ContributionResidual"] = val["LASIChange"] - val["SummedContribution"]
     val["MarketCapDiffPct"] = (val["ComputedMarketCap"] / val["OfficialMarketCap"] - 1) * 100
     val["ResidualPctOfMove"] = (val["ContributionResidual"].abs() / val["LASIChange"].abs()).replace([np.inf, -np.inf], np.nan)
+    fx_missing_by_date = prices.loc[prices["fx_missing"]].groupby("date").size()
+    val["FXMissingObservations"] = val["Date"].map(fx_missing_by_date).fillna(0).astype(int)
     val["ResidualNote"] = np.select(
-        [val["LASIChange"].isna(), val["ResidualPctOfMove"] <= 0.10, val["ResidualPctOfMove"] <= 0.50],
-        ["Baseline / small move", "Within tolerance", "Moderate residual – use caution"],
+        [val["FXMissingObservations"] > 0, val["LASIChange"].isna(),
+         val["ResidualPctOfMove"] <= 0.10, val["ResidualPctOfMove"] <= 0.50],
+        ["Missing same-day FX – attribution incomplete", "Baseline / small move",
+         "Within tolerance", "Moderate residual – use caution"],
         default="Material residual – do not over-claim",
     )
 
@@ -426,6 +431,7 @@ def make_daily_dashboard_snapshot(datasets: dict[str, pd.DataFrame]) -> pd.DataF
         "ContributionResidual": v.get("ContributionResidual"),
         "ContributionResidual_ScenarioB": v.get("ContributionResidual_ScenarioB"),
         "ResidualNote": v.get("ResidualNote"),
+        "FXMissingObservations": v.get("FXMissingObservations", 0),
         "TopGainersJSON": records(gainers),
         "TopDeclinersJSON": records(decliners),
         "ContributionDriversJSON": records(drivers),
