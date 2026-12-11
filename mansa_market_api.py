@@ -127,7 +127,7 @@ class MansaMarketClient:
         volume = row.get("volume")
         try:
             volume_value = int(Decimal(str(volume))) if volume not in (None, "") else None
-        except (InvalidOperation, ValueError):
+        except (InvalidOperation, ValueError, TypeError, OverflowError):
             volume_value = None
         return MansaQuote(
             ticker=ticker,
