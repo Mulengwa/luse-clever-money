@@ -20,6 +20,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
+import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import sqlite3
 import shutil
@@ -538,6 +541,72 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
     return merged
 
 
+
+def _worksheet_xml_paths(archive: zipfile.ZipFile) -> dict[str, str]:
+    """Map worksheet titles to ZIP members without relying on sheet numbering."""
+    ns = {
+        "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+        "rel": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        "pkg": "http://schemas.openxmlformats.org/package/2006/relationships",
+    }
+    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+    rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+    targets = {r.attrib["Id"]: r.attrib["Target"] for r in rels.findall("pkg:Relationship", ns)}
+    result = {}
+    for sheet in workbook.findall("main:sheets/main:sheet", ns):
+        target = targets.get(sheet.attrib.get("{%s}id" % ns["rel"]))
+        if target:
+            member = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("xl", target))
+            result[sheet.attrib["name"]] = member
+    return result
+
+
+def preserve_worksheet_extensions(original_path: Path, refreshed_path: Path) -> int:
+    """Restore worksheet extLst XML that openpyxl does not understand.
+
+    This specifically protects Excel extensions such as x14 conditional-formatting
+    rules while allowing the supported cells/charts to be refreshed normally.
+    """
+    with zipfile.ZipFile(original_path, "r") as original:
+        original_paths = _worksheet_xml_paths(original)
+        extensions = {}
+        for title, member in original_paths.items():
+            if member not in original.namelist():
+                continue
+            root = ET.fromstring(original.read(member))
+            ext = root.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+            if ext is not None:
+                extensions[title] = ET.tostring(ext, encoding="utf-8")
+    if not extensions:
+        return 0
+
+    temp_zip = refreshed_path.with_suffix(".preserve.xlsx")
+    restored = 0
+    try:
+        with zipfile.ZipFile(refreshed_path, "r") as source, zipfile.ZipFile(temp_zip, "w", zipfile.ZIP_DEFLATED) as target:
+            refreshed_paths = _worksheet_xml_paths(source)
+            replacements = {}
+            for title, member in refreshed_paths.items():
+                if title not in extensions or member not in source.namelist():
+                    continue
+                root = ET.fromstring(source.read(member))
+                tag = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                if root.find(tag) is None:
+                    root.append(ET.fromstring(extensions[title]))
+                    replacements[member] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    restored += 1
+            for item in source.infolist():
+                data = replacements.get(item.filename)
+                if data is None:
+                    data = source.read(item.filename)
+                target.writestr(item, data)
+        os.replace(temp_zip, refreshed_path)
+    finally:
+        if temp_zip.exists():
+            temp_zip.unlink()
+    return restored
+
+
 def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], export_path: Path | None) -> None:
     if not dashboard_path.exists():
         raise FileNotFoundError(f"Dashboard workbook not found: {dashboard_path}")
@@ -557,6 +626,7 @@ def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], expo
         wb.calculation.fullCalcOnLoad = True
         wb.calculation.forceFullCalc = True
         wb.save(temp_path)
+        preserve_worksheet_extensions(dashboard_path, temp_path)
         os.replace(temp_path, dashboard_path)
 
         if export_path:
