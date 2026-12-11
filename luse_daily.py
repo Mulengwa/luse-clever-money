@@ -18,6 +18,7 @@ Override paths when running from another folder:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 import shutil
@@ -377,6 +378,51 @@ def update_dashboard_sheet(ws, datasets: dict[str, pd.DataFrame]) -> None:
         ws.cell(row, 11).number_format = "#,##0.00;[Red]-#,##0.00"
 
 
+
+def make_daily_dashboard_snapshot(datasets: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Create a durable, date-keyed snapshot of the dashboard's daily content."""
+    latest = datasets["_latest"].copy()
+    validation = datasets["_validation"]
+    if latest.empty:
+        return pd.DataFrame(columns=["Date", "LASI", "LASIChange", "Advancers", "Decliners",
+                                     "Unchanged", "TurnoverZMW", "SummedContribution",
+                                     "ContributionResidual", "ResidualNote", "TopGainersJSON",
+                                     "TopDeclinersJSON", "ContributionDriversJSON"])
+    report_date = pd.Timestamp(latest["Date"].max())
+    row = validation.loc[pd.to_datetime(validation["Date"]) == report_date]
+    if row.empty:
+        raise ValueError(f"No validation record exists for dashboard date {report_date.date()}")
+    v = row.iloc[-1]
+    latest["Return_Safe"] = pd.to_numeric(latest["Return_Safe"], errors="coerce").fillna(0)
+    gainers = latest[latest["Return_Safe"] > 0].sort_values("Return_Safe", ascending=False).head(5)
+    decliners = latest[latest["Return_Safe"] < 0].sort_values("Return_Safe").head(5)
+    drivers = latest[latest["IncludeInContribution"].astype(str).str.lower().eq("yes")].sort_values(
+        "ContributionPoints", ascending=False).head(9)
+    def records(frame):
+        keep = [c for c in ["Ticker", "company", "Price", "Return_Safe", "Volume",
+                            "IndexWeight", "ContributionPoints"] if c in frame.columns]
+        return json.dumps(frame[keep].where(pd.notna(frame[keep]), None).to_dict("records"), default=str)
+    return pd.DataFrame([{
+        "Date": report_date,
+        "LASI": v.get("LASI"),
+        "LASIChange": v.get("LASIChange"),
+        "Advancers": int((latest["Return_Safe"] > 0).sum()),
+        "Decliners": int((latest["Return_Safe"] < 0).sum()),
+        "Unchanged": int((latest["Return_Safe"] == 0).sum()),
+        "TurnoverZMW": float((pd.to_numeric(latest["Price"], errors="coerce") *
+                              pd.to_numeric(latest["Volume"], errors="coerce")).fillna(0).sum()),
+        "SummedContribution": v.get("SummedContribution"),
+        "SummedContribution_ScenarioB": v.get("SummedContribution_ScenarioB"),
+        "ContributionResidual": v.get("ContributionResidual"),
+        "ContributionResidual_ScenarioB": v.get("ContributionResidual_ScenarioB"),
+        "ResidualNote": v.get("ResidualNote"),
+        "TopGainersJSON": records(gainers),
+        "TopDeclinersJSON": records(decliners),
+        "ContributionDriversJSON": records(drivers),
+        "SnapshotVersion": "2-scenario-v1",
+    }])
+
+
 def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) -> dict[str, pd.DataFrame]:
     """Upsert calculated history into SQLite and return the complete history.
 
@@ -434,7 +480,7 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
         for table_name in table_specs:
             sql_table = table_name.replace(" ", "_")
             merged[table_name] = pd.read_sql_query(f'SELECT * FROM "{sql_table}"', con)
-    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend"]:
+    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend", "Daily_Dashboard_Snapshot"]:
         if "Date" in merged[table_name].columns:
             merged[table_name]["Date"] = pd.to_datetime(merged[table_name]["Date"], errors="coerce")
     latest_date = merged["PowerBI_Prices"]["Date"].max()
@@ -455,7 +501,7 @@ def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], expo
     try:
         shutil.copy2(dashboard_path, temp_path)
         wb = load_workbook(temp_path)
-        for sheet_name in ["PowerBI_Prices", "Contribution", "Validation", "CompanyMaster"]:
+        for sheet_name in ["PowerBI_Prices", "Contribution", "Validation", "CompanyMaster", "FX_Diagnostics"]:
             if sheet_name not in wb.sheetnames:
                 wb.create_sheet(sheet_name)
             write_dataframe(wb[sheet_name], datasets[sheet_name])
@@ -487,6 +533,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     datasets = build_datasets(args.source)
+    datasets["Daily_Dashboard_Snapshot"] = make_daily_dashboard_snapshot(datasets)
     datasets = persist_and_merge_history(datasets, args.db)
     save_dashboard(args.dashboard, datasets, args.export)
     val = datasets["_validation"]
@@ -496,6 +543,7 @@ def main() -> None:
     print(val.tail(5).to_string(index=False))
     print(f"\nDashboard refreshed: {args.dashboard}")
     print(f"SQLite history database: {args.db}")
+    print("Daily dashboard snapshot upserted to SQLite: Daily_Dashboard_Snapshot")
     if args.export:
         print(f"Separate export written: {args.export}")
     if datasets["_fx_missing"]:
