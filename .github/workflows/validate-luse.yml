@@ -19,3 +19,83 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Verify imports
         run: python -c "import luse_daily; print('LuSE dashboard module imports successfully')"
+      - name: Validate source workbooks and SQLite history
+        run: |
+          python - <<'PY'
+          import shutil, sqlite3, tempfile
+          from pathlib import Path
+          import pandas as pd
+          from openpyxl import load_workbook
+          import luse_daily
+
+          source = Path("LuSE_Market_Dashboard_Template.xlsx")
+          dashboard = Path("Clever_Money_LuSE_Excel_Dashboard.xlsx")
+          db = Path("luse_history.sqlite3")
+          for path in (source, dashboard, db):
+              assert path.is_file(), f"Required project file missing: {path}"
+
+          # Validate source sheet structure and report the actual latest source date.
+          xls = pd.ExcelFile(source)
+          required = {"DailyPrices1", "All prices", "IndexHistory1", "CompanyMaster"}
+          assert required.issubset(set(xls.sheet_names)), f"Missing source sheets: {required-set(xls.sheet_names)}"
+          dates = []
+          for sheet in ("DailyPrices1", "All prices", "IndexHistory1"):
+              frame = pd.read_excel(source, sheet_name=sheet)
+              date_col = next((c for c in frame.columns if str(c).strip().lower() == "date"), None)
+              if date_col:
+                  dates.extend(pd.to_datetime(frame[date_col], errors="coerce").dropna().tolist())
+          assert dates, "No usable dates found in source workbook"
+          print("Latest source date:", max(dates).date())
+
+          # Check original SQLite before working on a disposable copy.
+          with sqlite3.connect(db) as con:
+              integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
+              assert integrity == "ok", f"SQLite integrity check failed: {integrity}"
+              original_tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+              print("Original SQLite tables:", sorted(original_tables))
+
+          # Run the complete pipeline against copies; never overwrite repository originals.
+          with tempfile.TemporaryDirectory() as tmp:
+              tmp = Path(tmp)
+              test_dashboard, test_db, export = tmp/"dashboard.xlsx", tmp/"history.sqlite3", tmp/"export.xlsx"
+              shutil.copy2(dashboard, test_dashboard)
+              shutil.copy2(db, test_db)
+              before = load_workbook(test_dashboard)
+              before_sheets = list(before.sheetnames)
+              before_charts = {n: len(before[n]._charts) for n in before.sheetnames}
+              before_merges = {n: set(map(str, before[n].merged_cells.ranges)) for n in before.sheetnames}
+              before.close()
+
+              args = type("Args", (), {"source": source, "dashboard": test_dashboard, "db": test_db, "export": export})()
+              datasets = luse_daily.build_datasets(source)
+              datasets["Daily_Dashboard_Snapshot"] = luse_daily.make_daily_dashboard_snapshot(datasets)
+              assert {"ContributionPoints", "ContributionPoints_ScenarioB", "IndexWeight_ScenarioB"}.issubset(datasets["PowerBI_Prices"].columns)
+              assert {"SummedContribution", "SummedContribution_ScenarioB", "ContributionResidual", "ContributionResidual_ScenarioB"}.issubset(datasets["Validation"].columns)
+              assert set(["PUMA", "ATEL", "REIZ", "ZMFA"]).issubset(set(datasets["PowerBI_Prices"]["Ticker"].unique())), "One or more requested counters absent from calculated data"
+              print("Calculated rows:", len(datasets["PowerBI_Prices"]), "dates:", datasets["Validation"]["Date"].min(), "to", datasets["Validation"]["Date"].max())
+              print("FX diagnostics rows:", len(datasets["FX_Diagnostics"]))
+
+              # Exercise the same persistence and workbook-refresh functions as production.
+              merged = luse_daily.persist_and_merge_history(datasets, test_db)
+              luse_daily.save_dashboard(test_dashboard, merged, export)
+              assert export.is_file(), "Dashboard export was not created"
+              with sqlite3.connect(test_db) as con:
+                  assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                  tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                  assert {"Daily_Dashboard_Snapshot", "FX_Diagnostics", "Validation", "PowerBI_Prices"}.issubset(tables)
+                  snap = pd.read_sql_query('SELECT * FROM Daily_Dashboard_Snapshot ORDER BY Date DESC LIMIT 1', con)
+                  assert not snap.empty, "Daily dashboard snapshot was not persisted"
+                  assert "SummedContribution_ScenarioB" in snap.columns
+                  print("Latest persisted snapshot:", snap.iloc[0]["Date"])
+
+              after = load_workbook(test_dashboard)
+              assert set(before_sheets).issubset(set(after.sheetnames)), "Existing dashboard sheets were lost"
+              for n, count in before_charts.items():
+                  assert len(after[n]._charts) == count, f"Chart count changed on {n}"
+              for n, merges in before_merges.items():
+                  assert merges.issubset(set(map(str, after[n].merged_cells.ranges))), f"Merged layout changed on {n}"
+              assert after["Daily Dashboard"]["A2"].value, "Daily Dashboard report heading not refreshed"
+              assert after["LASI Trend"]["A1"].value == "LASI History"
+              after.close()
+          print("Full workbook/SQLite pipeline test passed.")
+          PY
