@@ -9,7 +9,10 @@ This project keeps the LuSE historical record in SQLite and refreshes the Excel 
 3. Saves the calculated history in `luse_history.sqlite3`.
 4. Keeps previous dates and updates matching date/ticker records without creating duplicates.
 5. Refreshes `Clever_Money_LuSE_Excel_Dashboard.xlsx` in place.
-6. Keeps `PowerBI_Prices`, `Validation`, and `LASI Trend` historical, while `Contribution` and the visible dashboard show the latest date.\n7. Calculates two explicitly labelled LASI attribution scenarios: Scenario A retains the existing 2.7m Shoprite-share assumption; Scenario B uses 543m shares. Scenario A remains the legacy/default dashboard view.\n8. Stores a date-keyed daily dashboard snapshot in SQLite, including headline metrics and ranked gainers, decliners and contribution drivers.\n9. Records same-day FX availability in `FX_Diagnostics`; missing FX is not replaced with a hard-coded or carried-forward rate.
+6. Keeps `PowerBI_Prices`, `Validation`, and `LASI Trend` historical, while `Contribution` and the visible dashboard show the latest date.
+7. Calculates two explicitly labelled LASI attribution scenarios: Scenario A retains the existing 2.7m Shoprite-share assumption; Scenario B uses 543m shares. Scenario A remains the legacy/default dashboard view.
+8. Stores a date-keyed daily dashboard snapshot in SQLite, including headline metrics and ranked gainers, decliners and contribution drivers.
+9. Records same-day FX availability in `FX_Diagnostics`; missing FX is not replaced with a hard-coded or carried-forward rate.
 
 SQLite is the durable data store. Excel is the reporting/dashboard file. DB Browser for SQLite is optional and is only used to inspect the database.
 
@@ -73,7 +76,9 @@ Open `luse_history.sqlite3` in DB Browser for SQLite. Useful tables are:
 - `PowerBI_Prices` — all retained price and contribution observations.
 - `Validation` — all historical LASI/contribution validation rows.
 - `LASI_Trend` — all historical index values and daily changes.
-- `CompanyMaster` — the company reference data.\n- `Daily_Dashboard_Snapshot` — one saved dashboard snapshot per report date, including daily KPIs and ranked-list JSON.\n- `FX_Diagnostics` — same-day FX rates and missing-rate flags for USD-denominated observations.
+- `CompanyMaster` — the company reference data.
+- `Daily_Dashboard_Snapshot` — one saved dashboard snapshot per report date, including daily KPIs and ranked-list JSON.
+- `FX_Diagnostics` — same-day FX rates and missing-rate flags for USD-denominated observations.
 - `_luse_metadata` — last-run metadata.
 
 Useful checks:
@@ -87,7 +92,15 @@ GROUP BY Date, Ticker
 HAVING duplicate_count > 1;
 ```
 
-The final query should return no rows.\n\nTo review saved dashboard history:\n\n```sql\nSELECT Date, LASI, LASIChange, Advancers, Decliners, Unchanged,\n       ContributionResidual, ContributionResidual_ScenarioB, ResidualNote\nFROM Daily_Dashboard_Snapshot ORDER BY Date DESC;\n```
+The final query should return no rows.
+
+To review saved dashboard history:
+
+```sql
+SELECT Date, LASI, LASIChange, Advancers, Decliners, Unchanged,
+       ContributionResidual, ContributionResidual_ScenarioB, ResidualNote
+FROM Daily_Dashboard_Snapshot ORDER BY Date DESC;
+```
 
 ## GitHub recommendation
 
@@ -99,7 +112,9 @@ Back up the database separately, for example to an external drive or private clo
 
 - Always keep a backup of the database before changing the script or company master data. Each updated run now also creates a timestamped pre-update SQLite backup before writing.
 - The script updates the dashboard workbook atomically through a temporary file, reducing the risk of leaving a partially written workbook after an interruption.
-- If the source data is corrected for an earlier date, run the script again. The matching rows and that date's dashboard snapshot will be updated in SQLite and the dashboard will be rebuilt.\n- FX conversion is deliberately strict: USD observations without a same-day rate remain unconverted and are flagged in `FX_Diagnostics`. Do not publish REIZ-derived ZMW figures for dates with missing FX.\n- Scenario A is retained for continuity; Scenario B is a sensitivity case, not an official LuSE methodology claim. Neither scenario should be described as official constituent weighting without authoritative LuSE documentation.
+- If the source data is corrected for an earlier date, run the script again. The matching rows and that date's dashboard snapshot will be updated in SQLite and the dashboard will be rebuilt.
+- FX conversion is deliberately strict: USD observations without a same-day rate remain unconverted and are flagged in `FX_Diagnostics`. Do not publish REIZ-derived ZMW figures for dates with missing FX.
+- Scenario A is retained for continuity; Scenario B is a sensitivity case, not an official LuSE methodology claim. Neither scenario should be described as official constituent weighting without authoritative LuSE documentation.
 
 
 ## Mansa Market API (separate read-only source)
