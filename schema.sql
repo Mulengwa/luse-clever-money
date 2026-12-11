@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS Daily_Dashboard_Snapshot (
     ContributionResidual REAL,
     ContributionResidual_ScenarioB REAL,
     ResidualNote TEXT,
+    FXMissingObservations INTEGER,
     TopGainersJSON TEXT,
     TopDeclinersJSON TEXT,
     ContributionDriversJSON TEXT,
