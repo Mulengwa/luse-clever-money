@@ -1,8 +1,13 @@
 import unittest
+import tempfile
+import zipfile
+from pathlib import Path
+import xml.etree.ElementTree as ET
 from decimal import Decimal
 from unittest.mock import Mock
 
 from mansa_market_api import MansaAPIError, MansaMarketClient, reconcile_quotes
+from luse_daily import preserve_worksheet_extensions
 
 
 class FakeResponse:
@@ -62,6 +67,26 @@ class MansaClientTests(unittest.TestCase):
         self.assertEqual(local, original_local)
         self.assertFalse(result[0]["approved_for_calculation"])
 
+
+    def test_excel_extension_preservation_helper(self):
+        main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        pkg = 'http://schemas.openxmlformats.org/package/2006/relationships'
+        workbook = '<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        relationships = '<Relationships xmlns="' + pkg + '"><Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="worksheet"/></Relationships>'
+        original_sheet = '<worksheet xmlns="' + main + '"><sheetData/><extLst><ext uri="test"><x14:conditionalFormatting xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/></ext></extLst></worksheet>'
+        refreshed_sheet = '<worksheet xmlns="' + main + '"><sheetData/></worksheet>'
+        with tempfile.TemporaryDirectory() as tmp:
+            original, refreshed = Path(tmp)/'original.xlsx', Path(tmp)/'refreshed.xlsx'
+            for path, sheet_xml in ((original, original_sheet), (refreshed, refreshed_sheet)):
+                with zipfile.ZipFile(path, 'w') as z:
+                    z.writestr('xl/workbook.xml', workbook)
+                    z.writestr('xl/_rels/workbook.xml.rels', relationships)
+                    z.writestr('xl/worksheets/sheet1.xml', sheet_xml)
+            self.assertEqual(preserve_worksheet_extensions(original, refreshed), 1)
+            with zipfile.ZipFile(refreshed) as z:
+                root = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+            self.assertIsNotNone(root.find('{' + main + '}extLst'))
 
 if __name__ == "__main__":
     unittest.main()
