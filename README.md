@@ -100,3 +100,17 @@ Back up the database separately, for example to an external drive or private clo
 - Always keep a backup of the database before changing the script or company master data. Each updated run now also creates a timestamped pre-update SQLite backup before writing.
 - The script updates the dashboard workbook atomically through a temporary file, reducing the risk of leaving a partially written workbook after an interruption.
 - If the source data is corrected for an earlier date, run the script again. The matching rows and that date's dashboard snapshot will be updated in SQLite and the dashboard will be rebuilt.\n- FX conversion is deliberately strict: USD observations without a same-day rate remain unconverted and are flagged in `FX_Diagnostics`. Do not publish REIZ-derived ZMW figures for dates with missing FX.\n- Scenario A is retained for continuity; Scenario B is a sensitivity case, not an official LuSE methodology claim. Neither scenario should be described as official constituent weighting without authoritative LuSE documentation.
+
+
+## Mansa Market API (separate read-only source)
+
+The optional `mansa_market_api.py` connector retrieves the LUSE market, stock-list and
+indices endpoints independently of the existing LuSE workbook pipeline. It does not
+write to the calculation inputs, dashboard, SQLite history or either LASI scenario.
+See [docs/MANSA_API.md](docs/MANSA_API.md) for credential setup, observed response
+fields, reconciliation rules and operating limits.
+
+Set `MANSA_API_TOKEN` as an environment variable (or GitHub Actions secret); never
+commit credentials. CI uses mocked API responses only. All reconciliation records
+remain unapproved for calculation until discrepancies—including REIZ currency
+conflicts—are reviewed against authoritative source evidence.
