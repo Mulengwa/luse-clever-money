@@ -150,9 +150,18 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     prev_obs = prices.dropna(subset=["prev"]).copy()
     prev_obs["date"] = prev_obs["date"].map(prev_day)
     prev_obs = prev_obs.dropna(subset=["date"])
+    # Previous-close observations must use the FX rate for the previous
+    # trading date, not the FX rate attached to the current source row.
+    prev_obs = prev_obs.drop(columns=["usdzmw"], errors="ignore")
+    if fx is not None:
+        prev_obs = prev_obs.merge(fx, on="date", how="left")
+    else:
+        prev_obs["usdzmw"] = np.nan
+    prev_obs["fx_required"] = prev_obs["currency"].astype(str).str.upper().eq("USD")
+    prev_obs["fx_missing"] = prev_obs["fx_required"] & prev_obs["usdzmw"].isna()
     prev_obs["price"] = prev_obs["prev"]
     prev_obs["price_zmw"] = np.where(
-        prev_obs["currency"].eq("USD"), prev_obs["price"] * prev_obs["usdzmw"], prev_obs["price"]
+        prev_obs["fx_required"], prev_obs["price"] * prev_obs["usdzmw"], prev_obs["price"]
     )
     prev_obs["volume"] = 0
     prev_obs["priority"] = 0
