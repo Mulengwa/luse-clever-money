@@ -3,25 +3,36 @@ on:
   schedule:
     - cron: '30 14 * * 1-5'
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   daily:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
         with:
-          python-version: '3.10'
-      - run: pip install -r requirements.txt
-      - run: python src/database.py
-      - run: python src/scraper_v2.py
-      - run: python src/generate_posts.py
-      - run: python src/social_captions.py
-      - run: python src/excel_export.py || true
-      - run: |
-          git config user.name "CleverMoneyBot"
-          git config user.email "bot@clevermoney.zm"
-          git add -A
-          git commit -m "Daily wrap $(date +%F)" || echo "no changes"
-          git push || echo "push failed"
+          python-version: "3.11"
+      - name: Set report date (UTC / Zambia trading date)
+        run: echo "REPORT_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Retrieve live Mansa LuSE snapshot
+        id: mansa
+        continue-on-error: true
+        env:
+          MANSA_API_TOKEN: ${{ secrets.MANSA_API_TOKEN }}
+        run: python scripts/fetch_mansa_snapshot.py
+      - name: Import validated snapshot into daily-wrap database
+        run: python scripts/import_mansa_daily.py
+      - name: Generate daily market graphic
+        run: python src/generate_posts.py
+      - name: Generate daily caption
+        run: python src/social_captions.py
+      - name: Upload daily wrap outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LuSE-Daily-Wrap-${{ env.REPORT_DATE }}
+          path: |
+            posts/
+            luse_v2.db
+          if-no-files-found: error
+          retention-days: 30
