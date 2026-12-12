@@ -1,37 +1,41 @@
 import os, sqlite3
-from datetime import date
-print("Generating captions...")
+from pathlib import Path
 
-DB="luse_v2.db"
-POST_DIR="posts"
-os.makedirs(POST_DIR, exist_ok=True)
+DB = "luse_v2.db"
+POST_DIR = Path("posts")
+REPORT_DATE = os.environ.get("REPORT_DATE", "").strip()
+if not REPORT_DATE:
+    raise SystemExit("REPORT_DATE is required")
 
-# Simple caption generation without get_conn
-try:
-    conn=sqlite3.connect(DB)
-    c=conn.cursor()
-    c.execute("SELECT ticker, change FROM daily_prices WHERE date=? ORDER BY change DESC LIMIT 1", (str(date.today()),))
-    row=c.fetchone()
-    conn.close()
-    if row:
-        top_ticker, top_change = row
-        caption = f"🔥 LuSE Daily Wrap {date.today()}\n\nTop Mover: {top_ticker} +{top_change}%\n\nBATZ still leading market! Follow @CleverMoneyZM for daily LuSE updates.\n\n#LuSE #Zambia #Investing"
-    else:
-        caption = f"LuSE Daily Wrap {date.today()} - Market update! Follow @CleverMoneyZM #LuSE"
-except Exception as e:
-    print(f"Caption fallback: {e}")
-    caption = f"LuSE Daily Wrap {date.today()} - Stay tuned! #LuSE"
+with sqlite3.connect(DB) as conn:
+    row = conn.execute(
+        "SELECT ticker, change FROM daily_prices WHERE date=? ORDER BY change DESC LIMIT 1",
+        (REPORT_DATE,),
+    ).fetchone()
+    market = conn.execute(
+        "SELECT index_name,index_value,index_change,index_change_pct,market_cap "
+        "FROM daily_market_snapshot WHERE date=?", (REPORT_DATE,)
+    ).fetchone()
 
-# Find latest PNG and create caption file
-import glob
-pngs=glob.glob(f"{POST_DIR}/*.png")
-if pngs:
-    latest=sorted(pngs)[-1]
-    txt_file=latest.replace(".png","_caption.txt")
-    with open(txt_file,"w") as f:
-        f.write(caption)
-    print(f"Saved caption {txt_file}")
-else:
-    print("No PNG found yet for caption")
+if not row or not market:
+    raise SystemExit(f"No validated daily snapshot for {REPORT_DATE}; refusing to write a fallback caption")
 
-print("Captions done")
+ticker, change_pct = row
+name, index_value, index_change, index_pct, market_cap = market
+direction = "gained" if change_pct > 0 else "declined" if change_pct < 0 else "was unchanged"
+caption = (
+    f"LuSE Daily Wrap — {REPORT_DATE}\n\n"
+    f"{name}: {index_value:,.2f} ({index_change:+,.2f} points; {index_pct:+,.4f}%).\n"
+    f"Market capitalisation reported by source: {market_cap}.\n"
+    f"Top percentage gainer in the retrieved snapshot: {ticker} ({change_pct:+.2f}%).\n\n"
+    "Source: Mansa API. Figures are source-reported snapshot data, not an independent "
+    "reconciliation with the official LuSE daily report.\n\n"
+    "#LuSE #Zambia #Investing"
+)
+POST_DIR.mkdir(parents=True, exist_ok=True)
+files = sorted(POST_DIR.glob(f"Daily_Wrap_{REPORT_DATE}.png"))
+if not files:
+    raise SystemExit(f"Daily graphic for {REPORT_DATE} is missing")
+txt = files[0].with_name(files[0].stem + "_caption.txt")
+txt.write_text(caption, encoding="utf-8")
+print(f"Saved evidence-qualified caption: {txt}")

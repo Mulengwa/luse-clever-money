@@ -18,7 +18,12 @@ Override paths when running from another folder:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import posixpath
+import zipfile
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 import sqlite3
 import shutil
 import tempfile
@@ -94,6 +99,7 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
             fx_try = fx_try.rename(columns={rate_col: "usdzmw"})
             fx_try["usdzmw"] = pd.to_numeric(fx_try["usdzmw"], errors="coerce")
             fx_try = fx_try.dropna(subset=["date", "usdzmw"])[["date", "usdzmw"]]
+            fx_try = fx_try.sort_values("date").drop_duplicates("date", keep="last")
             if not fx_try.empty:
                 fx, fx_missing = fx_try, False
                 break
@@ -133,12 +139,12 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     prices = prices.merge(master[["ticker", "currency"]], on="ticker", how="left")
     if fx is not None:
         prices = prices.merge(fx, on="date", how="left")
-        prices["usdzmw"] = prices["usdzmw"].ffill().bfill()
     else:
-        prices["usdzmw"] = 21.00
-
+        prices["usdzmw"] = np.nan
+    prices["fx_required"] = prices["currency"].astype(str).str.upper().eq("USD")
+    prices["fx_missing"] = prices["fx_required"] & prices["usdzmw"].isna()
     prices["price_zmw"] = np.where(
-        prices["currency"].eq("USD"), prices["price"] * prices["usdzmw"], prices["price"]
+        prices["fx_required"], prices["price"] * prices["usdzmw"], prices["price"]
     )
 
     dates = index["date"].tolist()
@@ -148,9 +154,18 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     prev_obs = prices.dropna(subset=["prev"]).copy()
     prev_obs["date"] = prev_obs["date"].map(prev_day)
     prev_obs = prev_obs.dropna(subset=["date"])
+    # Previous-close observations must use the FX rate for the previous
+    # trading date, not the FX rate attached to the current source row.
+    prev_obs = prev_obs.drop(columns=["usdzmw"], errors="ignore")
+    if fx is not None:
+        prev_obs = prev_obs.merge(fx, on="date", how="left")
+    else:
+        prev_obs["usdzmw"] = np.nan
+    prev_obs["fx_required"] = prev_obs["currency"].astype(str).str.upper().eq("USD")
+    prev_obs["fx_missing"] = prev_obs["fx_required"] & prev_obs["usdzmw"].isna()
     prev_obs["price"] = prev_obs["prev"]
     prev_obs["price_zmw"] = np.where(
-        prev_obs["currency"].eq("USD"), prev_obs["price"] * prev_obs["usdzmw"], prev_obs["price"]
+        prev_obs["fx_required"], prev_obs["price"] * prev_obs["usdzmw"], prev_obs["price"]
     )
     prev_obs["volume"] = 0
     prev_obs["priority"] = 0
@@ -172,14 +187,18 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     total_mcap = mcap.sum(axis=1)
     weight = mcap.div(total_mcap, axis=0)
 
-    index_shares = shares.copy()
-    index_shares["SHOP"] = 2_700_000
-    index_mcap = price_p.mul(index_shares[tickers], axis=1)
-    index_weight = index_mcap.div(index_mcap.sum(axis=1), axis=0)
+    index_shares_a = shares.copy()
+    index_shares_a["SHOP"] = 2_700_000
+    index_shares_b = shares.copy()
+    index_mcap_a = price_p.mul(index_shares_a[tickers], axis=1)
+    index_mcap_b = price_p.mul(index_shares_b[tickers], axis=1)
+    index_weight_a = index_mcap_a.div(index_mcap_a.sum(axis=1), axis=0)
+    index_weight_b = index_mcap_b.div(index_mcap_b.sum(axis=1), axis=0)
 
     ret = price_p.pct_change(fill_method=None)
     lasi = index.set_index("date")["lasi"].reindex(dates)
-    contrib = index_weight.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
+    contrib_a = index_weight_a.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
+    contrib_b = index_weight_b.shift(1).mul(ret, axis=0).mul(lasi.shift(1), axis=0)
 
     def long_df(df: pd.DataFrame, name: str) -> pd.DataFrame:
         # Explicitly select the legacy stack implementation so this remains
@@ -194,9 +213,11 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
     out = out.merge(long_df(vol_p, "Volume"), on=["date", "Ticker"])
     out = out.merge(long_df(mcap, "MarketCap"), on=["date", "Ticker"])
     out = out.merge(long_df(weight, "Weight"), on=["date", "Ticker"])
-    out = out.merge(long_df(index_weight, "IndexWeight"), on=["date", "Ticker"])
+    out = out.merge(long_df(index_weight_a, "IndexWeight"), on=["date", "Ticker"])
+    out = out.merge(long_df(index_weight_b, "IndexWeight_ScenarioB"), on=["date", "Ticker"])
     out = out.merge(long_df(ret, "Return"), on=["date", "Ticker"])
-    out = out.merge(long_df(contrib, "ContributionPoints"), on=["date", "Ticker"])
+    out = out.merge(long_df(contrib_a, "ContributionPoints"), on=["date", "Ticker"])
+    out = out.merge(long_df(contrib_b, "ContributionPoints_ScenarioB"), on=["date", "Ticker"])
     out = out.merge(
         master[["ticker", "company", "sector", "currency", "shares"]].rename(columns={"ticker": "Ticker"}),
         on="Ticker",
@@ -221,17 +242,23 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
             "Date": dates,
             "LASI": lasi.values,
             "LASIChange": lasi.diff().values,
-            "SummedContribution": contrib.sum(axis=1).values,
+            "SummedContribution": contrib_a.sum(axis=1).values,
+            "SummedContribution_ScenarioB": contrib_b.sum(axis=1).values,
             "ComputedMarketCap": total_mcap.values,
             "OfficialMarketCap": index.set_index("date")["official_mcap"].reindex(dates).values,
         }
     )
     val["ContributionResidual"] = val["LASIChange"] - val["SummedContribution"]
+    val["ContributionResidual_ScenarioB"] = val["LASIChange"] - val["SummedContribution_ScenarioB"]
     val["MarketCapDiffPct"] = (val["ComputedMarketCap"] / val["OfficialMarketCap"] - 1) * 100
     val["ResidualPctOfMove"] = (val["ContributionResidual"].abs() / val["LASIChange"].abs()).replace([np.inf, -np.inf], np.nan)
+    fx_missing_by_date = prices.loc[prices["fx_missing"]].groupby("date").size()
+    val["FXMissingObservations"] = val["Date"].map(fx_missing_by_date).fillna(0).astype(int)
     val["ResidualNote"] = np.select(
-        [val["LASIChange"].isna(), val["ResidualPctOfMove"] <= 0.10, val["ResidualPctOfMove"] <= 0.50],
-        ["Baseline / small move", "Within tolerance", "Moderate residual – use caution"],
+        [val["FXMissingObservations"] > 0, val["LASIChange"].isna(),
+         val["ResidualPctOfMove"] <= 0.10, val["ResidualPctOfMove"] <= 0.50],
+        ["Missing same-day FX – attribution incomplete", "Baseline / small move",
+         "Within tolerance", "Moderate residual – use caution"],
         default="Material residual – do not over-claim",
     )
 
@@ -243,6 +270,9 @@ def build_datasets(source: Path) -> dict[str, pd.DataFrame]:
         "Contribution": latest,
         "Validation": val,
         "CompanyMaster": master,
+        "FX_Diagnostics": prices.loc[prices["fx_required"]].groupby(["date", "ticker"], as_index=False).agg(
+            FXRate=("usdzmw", "last"), MissingFX=("fx_missing", "max")
+        ).rename(columns={"date": "Date", "ticker": "Ticker"}),
         "LASI Trend": trend,
         "_latest": latest,
         "_validation": val,
@@ -377,6 +407,53 @@ def update_dashboard_sheet(ws, datasets: dict[str, pd.DataFrame]) -> None:
         ws.cell(row, 11).number_format = "#,##0.00;[Red]-#,##0.00"
 
 
+
+def make_daily_dashboard_snapshot(datasets: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Create a durable, date-keyed snapshot of the dashboard's daily content."""
+    latest = datasets["_latest"].copy()
+    validation = datasets["_validation"]
+    if latest.empty:
+        return pd.DataFrame(columns=["Date", "LASI", "LASIChange", "Advancers", "Decliners",
+                                     "Unchanged", "TurnoverZMW", "SummedContribution",
+                                     "ContributionResidual", "ResidualNote", "TopGainersJSON",
+                                     "TopDeclinersJSON", "ContributionDriversJSON"])
+    report_date = pd.Timestamp(latest["Date"].max())
+    row = validation.loc[pd.to_datetime(validation["Date"]) == report_date]
+    if row.empty:
+        raise ValueError(f"No validation record exists for dashboard date {report_date.date()}")
+    v = row.iloc[-1]
+    latest["Return_Safe"] = pd.to_numeric(latest["Return_Safe"], errors="coerce").fillna(0)
+    gainers = latest[latest["Return_Safe"] > 0].sort_values("Return_Safe", ascending=False).head(5)
+    decliners = latest[latest["Return_Safe"] < 0].sort_values("Return_Safe").head(5)
+    drivers = latest[latest["IncludeInContribution"].astype(str).str.lower().eq("yes")].sort_values(
+        "ContributionPoints", ascending=False).head(9)
+    def records(frame):
+        keep = [c for c in ["Ticker", "company", "Price", "Return_Safe", "Volume",
+                            "IndexWeight", "ContributionPoints"] if c in frame.columns]
+        clean = frame[keep].astype(object).where(pd.notna(frame[keep]), None)
+        return json.dumps(clean.to_dict("records"), default=str, allow_nan=False)
+    return pd.DataFrame([{
+        "Date": report_date,
+        "LASI": v.get("LASI"),
+        "LASIChange": v.get("LASIChange"),
+        "Advancers": int((latest["Return_Safe"] > 0).sum()),
+        "Decliners": int((latest["Return_Safe"] < 0).sum()),
+        "Unchanged": int((latest["Return_Safe"] == 0).sum()),
+        "TurnoverZMW": float((pd.to_numeric(latest["Price"], errors="coerce") *
+                              pd.to_numeric(latest["Volume"], errors="coerce")).fillna(0).sum()),
+        "SummedContribution": v.get("SummedContribution"),
+        "SummedContribution_ScenarioB": v.get("SummedContribution_ScenarioB"),
+        "ContributionResidual": v.get("ContributionResidual"),
+        "ContributionResidual_ScenarioB": v.get("ContributionResidual_ScenarioB"),
+        "ResidualNote": v.get("ResidualNote"),
+        "FXMissingObservations": v.get("FXMissingObservations", 0),
+        "TopGainersJSON": records(gainers),
+        "TopDeclinersJSON": records(decliners),
+        "ContributionDriversJSON": records(drivers),
+        "SnapshotVersion": "2-scenario-v1",
+    }])
+
+
 def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) -> dict[str, pd.DataFrame]:
     """Upsert calculated history into SQLite and return the complete history.
 
@@ -386,11 +463,18 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
     the newest calculation.
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    backup_path = None
+    if db_path.exists():
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup_path = db_path.with_name(f"{db_path.stem}.pre_update_{stamp}{db_path.suffix}")
+        shutil.copy2(db_path, backup_path)
     table_specs = {
         "PowerBI_Prices": ("Date", "Ticker"),
         "Validation": ("Date",),
         "LASI Trend": ("Date",),
         "CompanyMaster": ("ticker",),
+        "Daily_Dashboard_Snapshot": ("Date",),
+        "FX_Diagnostics": ("Date", "Ticker"),
     }
     with sqlite3.connect(db_path) as con:
         con.execute(
@@ -422,6 +506,17 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
                 combined = combined.drop_duplicates(keys, keep="last")
             combined = combined.sort_values([c for c in keys if c in combined.columns]).reset_index(drop=True)
             combined.to_sql(sql_table, con, if_exists="replace", index=False)
+        # Recreate indexes after pandas' replace-table writes, which otherwise
+        # drop the old indexes as a side effect.
+        con.executescript("""
+            CREATE INDEX IF NOT EXISTS idx_powerbi_prices_date_ticker ON PowerBI_Prices(Date, Ticker);
+            CREATE INDEX IF NOT EXISTS idx_powerbi_prices_date ON PowerBI_Prices(Date);
+            CREATE INDEX IF NOT EXISTS idx_validation_date ON Validation(Date);
+            CREATE INDEX IF NOT EXISTS idx_lasi_trend_date ON LASI_Trend(Date);
+            CREATE INDEX IF NOT EXISTS idx_company_master_ticker ON CompanyMaster(ticker);
+            CREATE INDEX IF NOT EXISTS idx_fx_diagnostics_date_ticker ON FX_Diagnostics(Date, Ticker);
+            CREATE INDEX IF NOT EXISTS idx_daily_dashboard_snapshot_date ON Daily_Dashboard_Snapshot(Date);
+        """)
         con.execute(
             "INSERT INTO _luse_metadata(key, value) VALUES('last_run_utc', datetime('now')) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value"
@@ -434,7 +529,7 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
         for table_name in table_specs:
             sql_table = table_name.replace(" ", "_")
             merged[table_name] = pd.read_sql_query(f'SELECT * FROM "{sql_table}"', con)
-    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend"]:
+    for table_name in ["PowerBI_Prices", "Validation", "LASI Trend", "Daily_Dashboard_Snapshot", "FX_Diagnostics"]:
         if "Date" in merged[table_name].columns:
             merged[table_name]["Date"] = pd.to_datetime(merged[table_name]["Date"], errors="coerce")
     latest_date = merged["PowerBI_Prices"]["Date"].max()
@@ -446,6 +541,72 @@ def persist_and_merge_history(datasets: dict[str, pd.DataFrame], db_path: Path) 
     return merged
 
 
+
+def _worksheet_xml_paths(archive: zipfile.ZipFile) -> dict[str, str]:
+    """Map worksheet titles to ZIP members without relying on sheet numbering."""
+    ns = {
+        "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+        "rel": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        "pkg": "http://schemas.openxmlformats.org/package/2006/relationships",
+    }
+    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+    rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+    targets = {r.attrib["Id"]: r.attrib["Target"] for r in rels.findall("pkg:Relationship", ns)}
+    result = {}
+    for sheet in workbook.findall("main:sheets/main:sheet", ns):
+        target = targets.get(sheet.attrib.get("{%s}id" % ns["rel"]))
+        if target:
+            member = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("xl", target))
+            result[sheet.attrib["name"]] = member
+    return result
+
+
+def preserve_worksheet_extensions(original_path: Path, refreshed_path: Path) -> int:
+    """Restore worksheet extLst XML that openpyxl does not understand.
+
+    This specifically protects Excel extensions such as x14 conditional-formatting
+    rules while allowing the supported cells/charts to be refreshed normally.
+    """
+    with zipfile.ZipFile(original_path, "r") as original:
+        original_paths = _worksheet_xml_paths(original)
+        extensions = {}
+        for title, member in original_paths.items():
+            if member not in original.namelist():
+                continue
+            root = ET.fromstring(original.read(member))
+            ext = root.find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst")
+            if ext is not None:
+                extensions[title] = ET.tostring(ext, encoding="utf-8")
+    if not extensions:
+        return 0
+
+    temp_zip = refreshed_path.with_suffix(".preserve.xlsx")
+    restored = 0
+    try:
+        with zipfile.ZipFile(refreshed_path, "r") as source, zipfile.ZipFile(temp_zip, "w", zipfile.ZIP_DEFLATED) as target:
+            refreshed_paths = _worksheet_xml_paths(source)
+            replacements = {}
+            for title, member in refreshed_paths.items():
+                if title not in extensions or member not in source.namelist():
+                    continue
+                root = ET.fromstring(source.read(member))
+                tag = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}extLst"
+                if root.find(tag) is None:
+                    root.append(ET.fromstring(extensions[title]))
+                    replacements[member] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    restored += 1
+            for item in source.infolist():
+                data = replacements.get(item.filename)
+                if data is None:
+                    data = source.read(item.filename)
+                target.writestr(item, data)
+        os.replace(temp_zip, refreshed_path)
+    finally:
+        if temp_zip.exists():
+            temp_zip.unlink()
+    return restored
+
+
 def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], export_path: Path | None) -> None:
     if not dashboard_path.exists():
         raise FileNotFoundError(f"Dashboard workbook not found: {dashboard_path}")
@@ -455,7 +616,7 @@ def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], expo
     try:
         shutil.copy2(dashboard_path, temp_path)
         wb = load_workbook(temp_path)
-        for sheet_name in ["PowerBI_Prices", "Contribution", "Validation", "CompanyMaster"]:
+        for sheet_name in ["PowerBI_Prices", "Contribution", "Validation", "CompanyMaster", "FX_Diagnostics"]:
             if sheet_name not in wb.sheetnames:
                 wb.create_sheet(sheet_name)
             write_dataframe(wb[sheet_name], datasets[sheet_name])
@@ -465,6 +626,7 @@ def save_dashboard(dashboard_path: Path, datasets: dict[str, pd.DataFrame], expo
         wb.calculation.fullCalcOnLoad = True
         wb.calculation.forceFullCalc = True
         wb.save(temp_path)
+        preserve_worksheet_extensions(dashboard_path, temp_path)
         os.replace(temp_path, dashboard_path)
 
         if export_path:
@@ -487,6 +649,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     datasets = build_datasets(args.source)
+    datasets["Daily_Dashboard_Snapshot"] = make_daily_dashboard_snapshot(datasets)
     datasets = persist_and_merge_history(datasets, args.db)
     save_dashboard(args.dashboard, datasets, args.export)
     val = datasets["_validation"]
@@ -496,10 +659,11 @@ def main() -> None:
     print(val.tail(5).to_string(index=False))
     print(f"\nDashboard refreshed: {args.dashboard}")
     print(f"SQLite history database: {args.db}")
+    print("Daily dashboard snapshot upserted to SQLite: Daily_Dashboard_Snapshot")
     if args.export:
         print(f"Separate export written: {args.export}")
     if datasets["_fx_missing"]:
-        print("\nWARNING: No usable FX rate found. Used 21.00 for REIZ conversion.")
+        print("\nWARNING: No usable FX rate found for USD-denominated securities; affected converted prices and contributions are unavailable.")
     print(f"Latest report date: {pd.Timestamp(latest_date):%d %B %Y}")
 
 

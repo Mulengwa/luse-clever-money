@@ -1,0 +1,31 @@
+name: Mansa live LuSE data retrieval
+
+on:
+  push:
+    branches: ["fix/lasi-scenarios-daily-dashboard-history"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
+        with:
+          python-version: "3.11"
+      - name: Retrieve Mansa data for 11 December 2026
+        env:
+          MANSA_API_TOKEN: ${{ secrets.MANSA_API_TOKEN }}
+          REPORT_DATE: "2026-12-11"
+        run: python scripts/fetch_mansa_snapshot.py
+      - name: Upload quarantined API responses
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Mansa-LuSE-2026-12-11
+          path: mansa_2026-12-11/
+          if-no-files-found: error
+          retention-days: 7
