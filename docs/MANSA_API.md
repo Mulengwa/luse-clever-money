@@ -48,3 +48,24 @@ python -m unittest discover -s tests -v
 
 Live API calls are intentionally not part of CI. CI uses mocked responses so it
 cannot leak credentials, depend on network availability, or modify production data.
+
+
+## Dashboard snapshot integration
+
+The README-scoped dashboard integration is implemented by
+`mansa_dashboard_integration.py`. It retrieves the LUSE exchange, stock-list and
+indices snapshots, persists raw records and retrieval metadata to SQLite, compares
+quotes to the existing `PowerBI_Prices` observations, and adds a separate
+`Mansa Reconciliation` worksheet to the existing Excel workbook.
+
+The current public Mansa documentation identifies `https://mansaapi.com` as the
+base host, Bearer-token authentication, a maximum stock-list page size of 200 with
+offset pagination, and the per-stock historical OHLCV endpoint as Professional
+tier. The connector uses the documented base host. This integration does not call
+the history endpoint; it records daily snapshots only. No historical prices are
+fabricated.
+
+All observations remain unapproved. The module does not modify `PowerBI_Prices`,
+the LASI calculations, or source workbook. The REIZ flag is deliberately retained
+even where both providers report the same currency: denomination must be checked
+against authoritative LuSE/issuer evidence before conversion or approval.
