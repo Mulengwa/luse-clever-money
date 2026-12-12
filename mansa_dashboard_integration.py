@@ -98,14 +98,38 @@ def _extract_indices(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 def _local_rows(con: sqlite3.Connection) -> list[dict[str, Any]]:
-    try:
-        rows = con.execute(
-            "SELECT Date AS date, Ticker AS ticker, Price AS price, Volume AS volume, "
-            "currency FROM PowerBI_Prices"
-        ).fetchall()
-        return [dict(r) for r in rows]
-    except sqlite3.Error:
-        return []
+    """Read the existing dashboard table using its real, possibly legacy schema.
+
+    The production SQLite history uses PriceZMW (not Price) and may not have
+    currency/volume columns. Missing optional fields remain NULL; a schema
+    mismatch must never be disguised as an empty market dataset.
+    """
+    table = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='PowerBI_Prices'"
+    ).fetchone()
+    if not table:
+        raise RuntimeError("PowerBI_Prices table is missing from the history database")
+    columns = {row[1].lower(): row[1] for row in con.execute(
+        "PRAGMA table_info(PowerBI_Prices)"
+    )}
+    def col(*names: str, required: bool = False) -> str:
+        found = next((columns[n.lower()] for n in names if n.lower() in columns), None)
+        if found:
+            return '"' + found.replace('"', '""') + '"'
+        if required:
+            raise RuntimeError(
+                "PowerBI_Prices is missing required column: " + "/".join(names)
+            )
+        return "NULL"
+    sql = (
+        "SELECT " + col("Date", required=True) + " AS date, "
+        + col("Ticker", required=True) + " AS ticker, "
+        + col("PriceZMW", "Price", "Close", required=True) + " AS price, "
+        + col("Volume", "SharesTraded") + " AS volume, "
+        + col("currency", "Currency", "PriceCurrency") + " AS currency "
+        + "FROM PowerBI_Prices"
+    )
+    return [dict(r) for r in con.execute(sql).fetchall()]
 
 def reconcile(mansa_rows: list[dict[str, Any]], local_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     local = {}
