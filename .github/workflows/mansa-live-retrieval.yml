@@ -22,6 +22,7 @@ jobs:
           REPORT_DATE: "2026-12-11"
         run: python scripts/fetch_mansa_snapshot.py
       - name: Upload quarantined API responses
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Mansa-LuSE-2026-12-11
