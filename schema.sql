@@ -135,3 +135,15 @@ CREATE TABLE IF NOT EXISTS Mansa_Indices (
     run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
     UNIQUE(index_code, market_date, retrieved_at_utc)
 );
+
+CREATE TABLE IF NOT EXISTS Mansa_FX (
+    fx_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    base_currency TEXT,
+    quote_currency TEXT,
+    rate TEXT,
+    market_date TEXT,
+    retrieved_at_utc TEXT NOT NULL,
+    raw_json TEXT NOT NULL,
+    run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
+    UNIQUE(base_currency, quote_currency, market_date, retrieved_at_utc)
+);
