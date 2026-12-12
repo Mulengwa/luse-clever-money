@@ -3,8 +3,14 @@ on:
   schedule:
     - cron: '30 14 * * 1-5'
   workflow_dispatch:
+    inputs:
+      report_date:
+        description: "LuSE trading date to retrieve (YYYY-MM-DD); blank uses today UTC"
+        required: false
+        type: string
+        default: ""
 permissions:
-  contents: write
+  contents: read
 jobs:
   daily:
     runs-on: ubuntu-latest
@@ -13,8 +19,15 @@ jobs:
       - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
         with:
           python-version: "3.11"
-      - name: Set report date (UTC / Zambia trading date)
-        run: echo "REPORT_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Set report date
+        env:
+          REQUESTED_DATE: ${{ inputs.report_date }}
+        run: |
+          if [ -n "$REQUESTED_DATE" ]; then
+            echo "REPORT_DATE=$REQUESTED_DATE" >> "$GITHUB_ENV"
+          else
+            echo "REPORT_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+          fi
       - name: Retrieve live Mansa LuSE snapshot
         id: mansa
         continue-on-error: true
