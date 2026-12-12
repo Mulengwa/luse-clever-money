@@ -149,10 +149,17 @@ def reconcile(mansa_rows: list[dict[str, Any]], local_rows: list[dict[str, Any]]
                 flags.append("CURRENCY_MISMATCH")
         if q.ticker == "REIZ":
             flags.append("REIZ_CURRENCY_REQUIRES_AUTHORITATIVE_REVIEW")
-        status = "MATCHED" if not flags else (
-            "INCOMPLETE_DATA" if any(x.startswith("MISSING_") or "UNKNOWN" in x for x in flags)
-            else "REQUIRES_MANUAL_REVIEW"
-        )
+        # A mandatory currency/denomination review is a hard stop even when
+        # other fields are incomplete; do not hide the REIZ control behind a
+        # generic data-quality status.
+        if "REIZ_CURRENCY_REQUIRES_AUTHORITATIVE_REVIEW" in flags:
+            status = "REQUIRES_MANUAL_REVIEW"
+        elif not flags:
+            status = "MATCHED"
+        elif any(x.startswith("MISSING_") or "UNKNOWN" in x for x in flags):
+            status = "INCOMPLETE_DATA"
+        else:
+            status = "REQUIRES_MANUAL_REVIEW"
         output.append({
             "ticker": q.ticker, "market_date": day, "status": status, "flags": flags,
             "mansa_price": _str(q.price), "luse_price": _str(counterpart.get("price")) if counterpart else None,
