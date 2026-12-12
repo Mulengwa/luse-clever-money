@@ -132,6 +132,10 @@ class MansaMarketClient:
     def indices(self) -> list[dict[str, Any]]:
         return _records(self._get("/markets/exchanges/LUSE/indices"))
 
+    def forex(self) -> list[dict[str, Any]]:
+        """Return the current Mansa forex snapshot when enabled for this key."""
+        return _records(self._get("/markets/forex"))
+
     def quote(self, ticker: str) -> list[dict[str, Any]]:
         code = urllib.parse.quote(ticker.strip().upper(), safe="")
         return _records(self._get(f"/markets/exchanges/LUSE/stocks/{code}"))
