@@ -3,7 +3,7 @@ import json, os, sys, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 BASE = "https://mansaapi.com/api/v1"
-TOKEN = os.environ.get("MANSA_API_TOKEN")
+TOKEN = os.environ.get("MANSA_API_TOKEN", "").strip()
 TARGET = os.environ.get("REPORT_DATE", "2026-12-11")
 OUT = Path("mansa_2026-12-11")
 OUT.mkdir(exist_ok=True)
