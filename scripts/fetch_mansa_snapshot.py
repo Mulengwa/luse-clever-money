@@ -15,7 +15,7 @@ OUT.mkdir(exist_ok=True)
 TOKEN_RAW = os.environ.get("MANSA_API_TOKEN", "")
 # Copy/paste from some mobile/RTL interfaces can prepend U+200E/U+200F marks.
 # These formatting controls are not part of an ASCII API key; remove them safely.
-TOKEN_CLEANED = TOKEN_RAW.replace("\\u200e", "").replace("\\u200f", "")
+TOKEN_CLEANED = TOKEN_RAW.replace(chr(0x200e), "").replace(chr(0x200f), "")
 TOKEN = TOKEN_CLEANED.strip()
 
 
