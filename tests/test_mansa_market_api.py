@@ -26,7 +26,7 @@ class MansaClientTests(unittest.TestCase):
             calls.append((request.full_url, request.headers, timeout))
             if request.full_url.endswith("/markets/exchanges/LUSE"):
                 return FakeResponse({"data": [{"exchange": "LUSE"}]})
-            if "/stocks?limit=100" in request.full_url:
+            if "/stocks?limit=200&offset=0" in request.full_url:
                 return FakeResponse({"data": [{"ticker": "REIZ", "price": "0.11", "currency": "ZMW"}]})
             return FakeResponse({"data": [{"ticker": "LASI", "value": "100"}]})
         client = MansaMarketClient(token="test-secret", opener=opener)
