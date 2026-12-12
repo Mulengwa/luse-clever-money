@@ -74,3 +74,64 @@ CREATE TABLE IF NOT EXISTS Daily_Dashboard_Snapshot (
 );
 CREATE INDEX IF NOT EXISTS idx_daily_dashboard_snapshot_date
     ON Daily_Dashboard_Snapshot(Date);
+
+
+-- Mansa Market source observations and reconciliation are kept separate from
+-- PowerBI_Prices and LASI inputs. No record is approved automatically.
+CREATE TABLE IF NOT EXISTS Mansa_Runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    retrieved_at_utc TEXT NOT NULL,
+    status TEXT NOT NULL,
+    endpoint_summary_json TEXT NOT NULL,
+    error_message TEXT
+);
+CREATE TABLE IF NOT EXISTS Mansa_Observations (
+    observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticker TEXT NOT NULL,
+    market_date TEXT,
+    retrieved_at_utc TEXT NOT NULL,
+    price TEXT,
+    change_value TEXT,
+    change_pct TEXT,
+    volume INTEGER,
+    currency TEXT,
+    exchange TEXT,
+    market_cap TEXT,
+    raw_json TEXT NOT NULL,
+    run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
+    UNIQUE(ticker, market_date, retrieved_at_utc)
+);
+CREATE INDEX IF NOT EXISTS idx_mansa_obs_ticker_date
+    ON Mansa_Observations(ticker, market_date);
+CREATE TABLE IF NOT EXISTS Mansa_Reconciliation (
+    reconciliation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
+    ticker TEXT NOT NULL,
+    market_date TEXT,
+    status TEXT NOT NULL,
+    flags_json TEXT NOT NULL,
+    mansa_price TEXT,
+    luse_price TEXT,
+    mansa_volume INTEGER,
+    luse_volume INTEGER,
+    mansa_currency TEXT,
+    luse_currency TEXT,
+    approved_for_calculation INTEGER NOT NULL DEFAULT 0,
+    reviewed_by TEXT,
+    reviewed_at_utc TEXT,
+    approval_evidence TEXT,
+    UNIQUE(run_id, ticker, market_date)
+);
+CREATE INDEX IF NOT EXISTS idx_mansa_recon_date_status
+    ON Mansa_Reconciliation(market_date, status);
+CREATE TABLE IF NOT EXISTS Mansa_Indices (
+    index_code TEXT NOT NULL,
+    market_date TEXT,
+    retrieved_at_utc TEXT NOT NULL,
+    value TEXT,
+    change_value TEXT,
+    change_pct TEXT,
+    raw_json TEXT NOT NULL,
+    run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
+    UNIQUE(index_code, market_date, retrieved_at_utc)
+);
