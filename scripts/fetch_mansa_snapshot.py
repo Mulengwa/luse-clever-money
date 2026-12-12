@@ -147,6 +147,7 @@ statuses = {
     },
 }
 core_ok = all(statuses[key] == "OK" for key in ("stocks", "indices", "markets", "forex"))
+history_ok = not statuses["history_errors"] and len(history) == len(tickers)
 summary = {
     "report_date": TARGET,
     "base_url": BASE + API_PREFIX,
@@ -155,10 +156,10 @@ summary = {
     "tickers": tickers,
     "endpoint_status": statuses,
     "history_tickers_requested": len(tickers),
-    "retrieval_status": "SUCCESS" if core_ok else "FAILED",
+    "retrieval_status": ("SUCCESS" if core_ok and history_ok else "PARTIAL" if core_ok else "FAILED"),
     "note": "Responses are quarantined; no workbook, SQLite database, or LASI calculation was modified.",
 }
 save("summary", summary)
 print(json.dumps(summary, indent=2))
-if not core_ok:
+if not core_ok or not history_ok:
     sys.exit(1)
