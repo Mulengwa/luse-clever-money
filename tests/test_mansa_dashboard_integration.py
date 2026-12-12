@@ -31,7 +31,7 @@ class MansaIntegrationTests(unittest.TestCase):
                 con.execute("CREATE TABLE PowerBI_Prices(Date TEXT,Ticker TEXT,Price REAL,Volume REAL,currency TEXT)")
                 con.execute("INSERT INTO PowerBI_Prices VALUES('2026-12-11','PUMA',5.9,100,'ZMW')")
             stocks=[{"ticker":"PUMA","price":"5.9","volume":100,"currency":"ZMW","exchange":"LUSE","as_of":"2026-12-11"}]
-            run_id, results=persist(db,stocks,[],[],[])
+            run_id, results=persist(db,stocks,[],[],[],[])
             self.assertEqual(results[0]["status"],"MATCHED")
             update_workbook(book,results,"2026-12-12T00:00:00+00:00")
             wb=load_workbook(book, data_only=True)
