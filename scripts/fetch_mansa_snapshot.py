@@ -70,3 +70,5 @@ summary={
 }
 save("summary", summary)
 print(json.dumps(summary, indent=2))
+
+# Retrieval remains read-only: source data is quarantined pending date/currency validation.
