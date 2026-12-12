@@ -15,7 +15,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
-BASE_URL = "https://api.mansamarket.com/api/v1"
+BASE_URL = "https://mansaapi.com/api/v1"
 DEFAULT_TIMEOUT = 20
 
 
@@ -107,10 +107,27 @@ class MansaMarketClient:
     def markets(self) -> list[dict[str, Any]]:
         return _records(self._get("/markets/exchanges/LUSE"))
 
-    def stocks(self, limit: int = 100) -> list[dict[str, Any]]:
-        if not 1 <= limit <= 500:
-            raise ValueError("limit must be between 1 and 500")
-        return _records(self._get(f"/markets/exchanges/LUSE/stocks?limit={limit}"))
+    def stocks(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Return the full paginated LuSE stock list (API caps page size at 200)."""
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        while True:
+            payload = self._get(f"/markets/exchanges/LUSE/stocks?limit={limit}&offset={offset}")
+            page = _records(payload)
+            rows.extend(page)
+            meta = payload.get("meta", {}) if isinstance(payload, dict) else {}
+            count = meta.get("count") if isinstance(meta, dict) else None
+            if len(page) < limit or (count is not None and len(rows) >= int(count)):
+                break
+            offset += len(page)
+        unique: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            ticker = str(row.get("ticker") or row.get("symbol") or row.get("code") or "").upper()
+            if ticker:
+                unique[ticker] = row
+        return list(unique.values()) if unique else rows
 
     def indices(self) -> list[dict[str, Any]]:
         return _records(self._get("/markets/exchanges/LUSE/indices"))
