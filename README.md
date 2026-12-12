@@ -129,3 +129,19 @@ Set `MANSA_API_TOKEN` as an environment variable (or GitHub Actions secret); nev
 commit credentials. CI uses mocked API responses only. All reconciliation records
 remain unapproved for calculation until discrepancies—including REIZ currency
 conflicts—are reviewed against authoritative source evidence.
+
+
+## Mansa Market snapshot and reconciliation
+
+After running the normal LuSE pipeline, run the optional Mansa integration:
+
+```bash
+export MANSA_API_TOKEN="..."
+python mansa_dashboard_integration.py --db luse_history.sqlite3 --dashboard Clever_Money_LuSE_Excel_Dashboard.xlsx
+```
+
+The connector uses the documented Mansa API host `https://mansaapi.com/api/v1`, Bearer authentication and paginated LuSE stock-list retrieval. The Mansa integration stores raw quote observations, index observations, run metadata and per-ticker reconciliation in `Mansa_Observations`, `Mansa_Indices`, `Mansa_Runs` and `Mansa_Reconciliation`.
+
+Mansa data is **quarantined**: the integration never writes Mansa prices into `PowerBI_Prices`, never changes either LASI scenario, and never approves observations automatically. It adds a `Mansa Reconciliation` worksheet to the existing dashboard workbook. REIZ is always marked for authoritative currency review; no conversion is performed by this integration. A missing local volume remains unknown rather than being treated as a zero.
+
+Run the Mansa step after a successful `luse_daily.py` refresh so the local source observations are current. If the API is unavailable, the script exits non-zero and does not represent the run as successful. Historical quote endpoints are not currently called by this snapshot integration; historical API access and subscription entitlement must be checked separately. A snapshot records what was available at retrieval time and does not backfill prior trading days.
