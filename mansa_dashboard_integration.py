@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS Mansa_Reconciliation (
 );
 CREATE INDEX IF NOT EXISTS idx_mansa_recon_date_status
  ON Mansa_Reconciliation(market_date, status);
+CREATE TABLE IF NOT EXISTS Mansa_FX (
+ fx_id INTEGER PRIMARY KEY AUTOINCREMENT,
+ base_currency TEXT,
+ quote_currency TEXT,
+ rate TEXT,
+ market_date TEXT,
+ retrieved_at_utc TEXT NOT NULL,
+ raw_json TEXT NOT NULL,
+ run_id INTEGER NOT NULL REFERENCES Mansa_Runs(run_id),
+ UNIQUE(base_currency, quote_currency, market_date, retrieved_at_utc)
+);
 CREATE TABLE IF NOT EXISTS Mansa_Indices (
  index_code TEXT NOT NULL,
  market_date TEXT,
@@ -160,7 +171,7 @@ def reconcile(mansa_rows: list[dict[str, Any]], local_rows: list[dict[str, Any]]
     return output
 
 def persist(db: Path, stocks: list[dict[str, Any]], indices: list[dict[str, Any]],
-            markets: list[dict[str, Any]], errors: list[str]) -> tuple[int, list[dict[str, Any]]]:
+            markets: list[dict[str, Any]], forex: list[dict[str, Any]], errors: list[str]) -> tuple[int, list[dict[str, Any]]]:
     db.parent.mkdir(parents=True, exist_ok=True)
     retrieved = datetime.now(timezone.utc).isoformat()
     with sqlite3.connect(db) as con:
@@ -172,7 +183,7 @@ def persist(db: Path, stocks: list[dict[str, Any]], indices: list[dict[str, Any]
         status = "SUCCESS" if not errors else ("PARTIAL" if stocks or indices or markets else "FAILED")
         cur = con.execute(
             "INSERT INTO Mansa_Runs(retrieved_at_utc,status,endpoint_summary_json,error_message) VALUES(?,?,?,?)",
-            (retrieved, status, json.dumps({"stocks":len(stocks),"indices":len(indices),"markets":len(markets)}), "; ".join(errors) or None)
+            (retrieved, status, json.dumps({"stocks":len(stocks),"indices":len(indices),"markets":len(markets),"forex":len(forex)}), "; ".join(errors) or None)
         )
         run_id = int(cur.lastrowid)
         for raw in stocks:
@@ -182,6 +193,16 @@ def persist(db: Path, stocks: list[dict[str, Any]], indices: list[dict[str, Any]
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
              (q.ticker,_date(q.as_of),retrieved,_str(q.price),_str(q.change),_str(q.change_pct),q.volume,q.currency,q.exchange,
               _str(raw.get("market_cap") or raw.get("marketcap")),json.dumps(raw,sort_keys=True,default=str),run_id))
+        for raw in forex:
+            base = str(raw.get("base") or raw.get("base_currency") or raw.get("from") or "")
+            quote = str(raw.get("quote") or raw.get("quote_currency") or raw.get("to") or "")
+            rate = raw.get("rate") or raw.get("mid") or raw.get("close")
+            con.execute("""INSERT OR IGNORE INTO Mansa_FX
+             (base_currency,quote_currency,rate,market_date,retrieved_at_utc,raw_json,run_id)
+             VALUES(?,?,?,?,?,?,?)""",
+             (base.upper() or None,quote.upper() or None,_str(rate),
+              _date(raw.get("date") or raw.get("as_of")),retrieved,
+              json.dumps(raw,sort_keys=True,default=str),run_id))
         for raw in indices:
             code = str(raw.get("code") or raw.get("ticker") or raw.get("symbol") or raw.get("name") or "UNKNOWN")
             con.execute("""INSERT OR IGNORE INTO Mansa_Indices
@@ -227,21 +248,21 @@ def main() -> int:
     parser.add_argument("--base-url", default=os.getenv("MANSA_API_BASE_URL", "https://mansaapi.com/api/v1"))
     args = parser.parse_args()
     client = MansaMarketClient(base_url=args.base_url)
-    stocks, indices, markets, errors = [], [], [], []
-    for label, fn, target in (("markets",client.markets,markets),("stocks",client.stocks,stocks),("indices",client.indices,indices)):
+    stocks, indices, markets, forex, errors = [], [], [], [], []
+    for label, fn, target in (("markets",client.markets,markets),("stocks",client.stocks,stocks),("indices",client.indices,indices),("forex",client.forex,forex)):
         try:
             target.extend(fn())
         except MansaAPIError as exc:
             errors.append(f"{label}: {exc}")
-    if not stocks and not indices and not markets:
+    if not stocks and not indices and not markets and not forex:
         print("FAILED: no Mansa endpoint returned data; " + "; ".join(errors))
         return 2
-    run_id, results = persist(args.db, stocks, indices, markets, errors)
+    run_id, results = persist(args.db, stocks, indices, markets, forex, errors)
     update_workbook(args.dashboard, results, datetime.now(timezone.utc).isoformat())
     counts = {}
     for r in results: counts[r["status"]] = counts.get(r["status"],0)+1
     print(json.dumps({"run_id":run_id,"retrieved_stocks":len(stocks),"retrieved_indices":len(indices),
-                      "retrieved_markets":len(markets),"reconciliation":counts,
+                      "retrieved_markets":len(markets),"retrieved_forex":len(forex),"reconciliation":counts,
                       "api_errors":errors,"approved_for_calculation":0},indent=2))
     return 1 if errors else 0
 
