@@ -9,8 +9,10 @@ from pathlib import Path
 
 BASE = "https://mansaapi.com"
 API_PREFIX = "/api/v1"
-TARGET = os.environ.get("REPORT_DATE", "2026-12-11").strip()
-OUT = Path("mansa_2026-12-11")
+TARGET = os.environ.get("REPORT_DATE", "").strip()
+if not TARGET:
+    raise SystemExit("REPORT_DATE is required; refusing to guess the market date")
+OUT = Path("mansa_" + TARGET)
 OUT.mkdir(exist_ok=True)
 TOKEN_RAW = os.environ.get("MANSA_API_TOKEN", "")
 # Copy/paste from some mobile/RTL interfaces can prepend U+200E/U+200F marks.
