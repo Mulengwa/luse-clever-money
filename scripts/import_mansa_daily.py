@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 REPORT_DATE = os.environ.get("REPORT_DATE", "").strip()
-INPUT = Path(os.environ.get("MANSA_SNAPSHOT_DIR", "mansa_2026-12-11"))
+INPUT = Path(os.environ.get("MANSA_SNAPSHOT_DIR", "mansa_" + REPORT_DATE))
 DB = Path(os.environ.get("DAILY_WRAP_DB", "luse_v2.db"))
 
 
