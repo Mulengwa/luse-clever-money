@@ -21,6 +21,20 @@ class MansaIntegrationTests(unittest.TestCase):
         self.assertIn("MISSING_MANSA_PRICE", puma["flags"])
         self.assertIn("MISSING_MANSA_VOLUME", puma["flags"])
 
+
+    def test_reads_production_pricezmw_schema(self):
+        from mansa_dashboard_integration import _local_rows
+        with tempfile.TemporaryDirectory() as d:
+            db=Path(d)/"history.sqlite3"
+            with sqlite3.connect(db) as con:
+                con.execute("CREATE TABLE PowerBI_Prices(Date TEXT,Ticker TEXT,PriceZMW REAL,Volume REAL)")
+                con.execute("INSERT INTO PowerBI_Prices VALUES('2026-12-11','PUMA',5.9,100)")
+                con.row_factory=sqlite3.Row
+                rows=_local_rows(con)
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]["price"],5.9)
+            self.assertIsNone(rows[0]["currency"])
+
     def test_persist_quarantines_and_workbook_sheet(self):
         with tempfile.TemporaryDirectory() as d:
             db=Path(d)/"history.sqlite3"
