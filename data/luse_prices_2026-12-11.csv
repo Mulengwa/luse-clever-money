@@ -1,0 +1,25 @@
+Date,Ticker,Name,Volume,ClosePrice,RowVolumeTimesCloseEstimate,OfficialTurnover,TurnoverCurrency,DailyChangePct,SourceStatus
+2026-12-11,AECI,AECI Mining Explosives,18,100.00,1800.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ATEL,Airtel Networks,621,222.00,137862.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,BATA,Bata Zambia,280,18.75,5250.00,6484.90,ZMW,0.00,Official turnover supplied; differs from volume times close
+2026-12-11,BATZ,British American Tobacco Zambia,186,16.00,2976.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,CCAF,CEC Africa Investments,6935,0.80,5548.00,,ZMW,3.90,LuSE official summary as supplied by user
+2026-12-11,CECZ,Copperbelt Energy Corporation,31922,12.56,400940.32,401553.69,ZMW,0.32,Official turnover supplied; differs from volume times close
+2026-12-11,CHIL,Chilanga Cement,781,47.00,36707.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,DCZM,Dot Com Zambia,22,27.46,604.12,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,FARM,Farm,0,5.80,0.00,,ZMW,0.00,No trades; price unchanged
+2026-12-11,KLRE,Klapton Reinsurance,38070,0.36,13705.20,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,MAFS,Madison Financial Services,0,1.81,0.00,,ZMW,0.00,No trades; price unchanged
+2026-12-11,NATB,National Breweries,378,2.60,982.80,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,PUMA,Puma Energy,9629,5.92,57003.68,,ZMW,0.17,LuSE official summary as supplied by user
+2026-12-11,REIZUSD,Real Estate Investments Zambia USD,1531,0.12,183.72,179.33,USD,0.00,Official USD turnover supplied; row estimate is not official
+2026-12-11,SCBL,Standard Chartered Bank,2630,1.17,3077.10,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,SHOP,Shoprite Holdings,3,350.00,1050.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZABR,Zambian Breweries,316,7.99,2524.84,,ZMW,-0.12,LuSE official summary as supplied by user
+2026-12-11,ZCCM,ZCCM-Investment Holdings,265,150.00,39750.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZFCO,Zambia Forestry & Forest Industries,1434,5.00,7170.00,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZMBF,Zambeef Products,13097,1.60,20955.20,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZMFA,Zambia Metal Fabricators,159,18.50,2941.50,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZMRE,Zambia Reinsurance,273,2.74,748.02,,ZMW,0.00,LuSE official summary as supplied by user
+2026-12-11,ZNCO,Zambia National Commercial Bank,6425,8.47,54419.75,,ZMW,0.12,LuSE official summary as supplied by user
+2026-12-11,ZSUG,Zambia Sugar,758,50.26,38097.08,,ZMW,-24.94,LuSE official summary as supplied by user
