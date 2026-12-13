@@ -1,49 +1,50 @@
-import sqlite3, os
+import glob, os, sqlite3
 from datetime import date
 from PIL import Image, ImageDraw, ImageFont
-DB="luse_v2.db"
-POST_DIR="posts"
+
+DB = "luse_v2.db"
+POST_DIR = "posts"
+REPORT_DATE = os.environ.get("REPORT_DATE", "").strip()
+if not REPORT_DATE:
+    raise SystemExit("REPORT_DATE is required")
+
 os.makedirs(POST_DIR, exist_ok=True)
-conn=sqlite3.connect(DB)
-c=conn.cursor()
+with sqlite3.connect(DB) as conn:
+    rows = conn.execute(
+        "SELECT ticker, price, change FROM daily_prices WHERE date=? ORDER BY change DESC LIMIT 5",
+        (REPORT_DATE,),
+    ).fetchall()
+    snapshot = conn.execute(
+        "SELECT index_name,index_value,index_change,index_change_pct,market_cap "
+        "FROM daily_market_snapshot WHERE date=?", (REPORT_DATE,)
+    ).fetchone()
+
+if not rows or not snapshot:
+    raise SystemExit(f"No complete live market snapshot is stored for {REPORT_DATE}; refusing to generate a graphic")
+W, H = 1080, 1080
+img = Image.new("RGB", (W, H), "#0a192f")
+draw = ImageDraw.Draw(img)
 try:
-    c.execute("SELECT ticker, price, change FROM daily_prices WHERE date=? ORDER BY change DESC", (str(date.today()),))
-    rows=c.fetchall()
-    if not rows:
-        c.execute("SELECT ticker, price, change FROM daily_prices ORDER BY date DESC LIMIT 5")
-        rows=c.fetchall()
-except:
-    rows=[]
-conn.close()
-if not rows:
-    rows=[("BATZ",65.0,2.5),("ZANACO",5.2,0.3)]
-W,H=1080,1080
-img=Image.new("RGB",(W,H),"#0a192f")
-draw=ImageDraw.Draw(img)
-try:
-    font_big=ImageFont.truetype("DejaVuSans-Bold.ttf",70)
-    font_med=ImageFont.truetype("DejaVuSans.ttf",45)
-    font_small=ImageFont.truetype("DejaVuSans.ttf",35)
-except:
-    font_big=ImageFont.load_default()
-    font_med=font_big
-    font_small=font_big
-draw.rectangle([0,0,W,200],fill="#112240")
-draw.text((50,50), "LuSE Daily Wrap", fill="#64ffda", font=font_big)
-draw.text((50,120), f"{str(date.today())} | CleverMoney Zambia", fill="white", font=font_small)
-y=250
-draw.text((50,y), "Top Movers", fill="#ccd6f6", font=font_med)
-y+=80
-for ticker, price, change in rows[:5]:
-    color="#00ff88" if change>=0 else "#ff5555"
-    sign="+" if change>=0 else ""
-    draw.text((50,y), f"{ticker}", fill="white", font=font_med)
-    draw.text((400,y), f"K{price}", fill="white", font=font_med)
-    draw.text((700,y), f"{sign}{change}%", fill=color, font=font_med)
-    y+=70
-draw.text((50, H-80), "Follow @CleverMoneyZM for daily LuSE updates", fill="#8892b0", font=font_small)
-out=f"{POST_DIR}/Daily_Wrap_{date.today()}.png"
+    font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 66)
+    font_med = ImageFont.truetype("DejaVuSans.ttf", 42)
+    font_small = ImageFont.truetype("DejaVuSans.ttf", 30)
+except OSError:
+    font_big = font_med = font_small = ImageFont.load_default()
+
+draw.rectangle([0, 0, W, 205], fill="#112240")
+draw.text((45, 38), "LuSE Daily Wrap", fill="#64ffda", font=font_big)
+draw.text((48, 128), f"{REPORT_DATE} | CleverMoney Zambia", fill="white", font=font_small)
+draw.text((48, 235), f"{snapshot[0]}: {snapshot[1]:,.2f}", fill="#ccd6f6", font=font_med)
+draw.text((48, 300), f"Daily change: {snapshot[2]:+,.2f} pts ({snapshot[3]:+,.4f}%)", fill="white", font=font_small)
+draw.text((48, 380), "Top movers by reported percentage change", fill="#ccd6f6", font=font_med)
+y = 465
+for ticker, price, change_pct in rows:
+    color = "#00ff88" if change_pct > 0 else "#ff5555" if change_pct < 0 else "white"
+    draw.text((55, y), ticker, fill="white", font=font_med)
+    draw.text((390, y), f"K{price:,.2f}", fill="white", font=font_med)
+    draw.text((730, y), f"{change_pct:+.2f}%", fill=color, font=font_med)
+    y += 82
+draw.text((48, H-95), "Source: Mansa API | Snapshot date shown above", fill="#8892b0", font=font_small)
+out = f"{POST_DIR}/Daily_Wrap_{REPORT_DATE}.png"
 img.save(out)
-print(f"Generated {out} with {len(rows)} tickers")
-with open(out.replace(".png","_caption.txt"),"w") as f:
-    f.write(f"LuSE Wrap {date.today()}: Top gainer {rows[0][0]} {rows[0][2]}%. Follow! #LuSE #Zambia")
+print(f"Generated {out} using {len(rows)} live records for {REPORT_DATE}")
