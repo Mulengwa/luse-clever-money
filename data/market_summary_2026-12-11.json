@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-11",
+  "source": "LuSE official trade summary figures as supplied by the user; not independently re-verified in this commit",
+  "index": {
+    "lasi": 23645.08,
+    "change_points": -921.13,
+    "change_pct": -3.75
+  },
+  "turnover": {
+    "kwacha_counters_zmw": 835436.92,
+    "reizusd_usd": 179.33
+  },
+  "volume": {
+    "kwacha_counters_shares": 114202,
+    "reizusd_units": 1531,
+    "combined_units": 115733,
+    "versus_2026_12_10_change_pct": 54
+  },
+  "turnover_change_vs_2026_12_10_pct": 7,
+  "market_cap": {
+    "including_shoprite_zmw_bn_approx": 324.2,
+    "excluding_shoprite_zmw_bn_approx": 134.1,
+    "ex_shoprite_is_derived": true
+  },
+  "breadth": {
+    "advancers": 4,
+    "decliners": 2,
+    "unchanged": 18
+  },
+  "gainers": [
+    {
+      "ticker": "CCAF",
+      "change_pct": 3.9,
+      "close_zmw": 0.8
+    },
+    {
+      "ticker": "CECZ",
+      "change_pct": 0.32
+    },
+    {
+      "ticker": "PUMA",
+      "change_pct": 0.17
+    },
+    {
+      "ticker": "ZNCO",
+      "change_pct": 0.12
+    }
+  ],
+  "decliners": [
+    {
+      "ticker": "ZSUG",
+      "change_pct": -24.94,
+      "close_zmw": 50.26,
+      "price_change_zmw": -16.7
+    },
+    {
+      "ticker": "ZABR",
+      "change_pct": -0.12
+    }
+  ],
+  "volume_ranking": [
+    {
+      "ticker": "KLRE",
+      "volume": 38070
+    },
+    {
+      "ticker": "CECZ",
+      "volume": 31922
+    },
+    {
+      "ticker": "ZMBF",
+      "volume": 13097
+    },
+    {
+      "ticker": "PUMA",
+      "volume": 9629
+    }
+  ],
+  "data_quality": {
+    "stale_aggregator_index_value": 24566.21,
+    "stale_value_belongs_to": "2026-12-10",
+    "official_index_close_used": 23645.08,
+    "row_turnover_is_volume_times_close_estimate": true,
+    "official_turnover_must_be_kept_separate": true,
+    "known_official_row_turnovers": {
+      "CECZ_ZMW": 401553.69,
+      "BATA_ZMW": 6484.9,
+      "REIZUSD_USD": 179.33
+    },
+    "reiz_row_estimate_usd": 183.72,
+    "reiz_official_turnover_usd": 179.33,
+    "aeci_change_aggregator_error": "-13.04% belongs to 2026-12-09; 2026-12-11 unchanged at ZMW 100.00",
+    "bata_change_aggregator_error": "+2.57% belongs to 2026-12-10; 2026-12-11 unchanged at ZMW 18.75",
+    "farm_mafs": "No trades; closing prices unchanged",
+    "index_attribution": "Do not state exact ZSUG LASI contribution without validated index weights and methodology"
+  }
+}
