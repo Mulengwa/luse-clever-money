@@ -59,16 +59,38 @@ if errorlevel 1 goto :failed
 
 echo.
 echo [2/2] Mansa Market retrieval and reconciliation.
-echo Enter a historical market date such as 2026-12-11 to request that exact date.
-echo Leave blank to retrieve the latest available Mansa snapshot instead.
-set "MANSA_DATE="
-set /p MANSA_DATE=Historical market date (YYYY-MM-DD), or Enter for latest: 
+:choose_mansa_mode
+echo Choose the Mansa data retrieval mode:
+echo   1. Historical market date (enter any date in YYYY-MM-DD format)
+echo   2. Latest available snapshot
+echo.
+set "MANSA_MODE="
+set /p MANSA_MODE=Enter 1 or 2: 
+if "%MANSA_MODE%"=="1" goto :historical_date
+if "%MANSA_MODE%"=="2" goto :latest_snapshot
+echo Invalid choice. Please enter 1 or 2.
+echo.
+goto :choose_mansa_mode
 
-if not "%MANSA_DATE%"=="" (
-  %PYTHON% mansa_dashboard_integration.py --db "luse_history.sqlite3" --dashboard "Clever_Money_LuSE_Excel_Dashboard.xlsx" --market-date "%MANSA_DATE%"
-) else (
-  %PYTHON% mansa_dashboard_integration.py --db "luse_history.sqlite3" --dashboard "Clever_Money_LuSE_Excel_Dashboard.xlsx"
+:historical_date
+set "MANSA_DATE="
+set /p MANSA_DATE=Enter historical market date (YYYY-MM-DD): 
+if "%MANSA_DATE%"=="" (
+  echo A date is required for historical retrieval.
+  goto :historical_date
 )
+%PYTHON% -c "from datetime import date,datetime; d=datetime.strptime('%MANSA_DATE%','%%Y-%%m-%%d').date(); raise SystemExit(1 if d > date.today() else 0)" >nul 2>nul
+if errorlevel 1 (
+  echo Invalid date, or date is in the future. Use a real historical date in YYYY-MM-DD format.
+  goto :historical_date
+)
+%PYTHON% mansa_dashboard_integration.py --db "luse_history.sqlite3" --dashboard "Clever_Money_LuSE_Excel_Dashboard.xlsx" --market-date "%MANSA_DATE%"
+goto :mansa_result
+
+:latest_snapshot
+%PYTHON% mansa_dashboard_integration.py --db "luse_history.sqlite3" --dashboard "Clever_Money_LuSE_Excel_Dashboard.xlsx"
+
+:mansa_result
 if errorlevel 1 (
   echo.
   echo WARNING: LuSE refresh completed, but Mansa retrieval did NOT complete successfully.
