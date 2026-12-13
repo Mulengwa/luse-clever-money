@@ -129,6 +129,48 @@ class MansaMarketClient:
                 unique[ticker] = row
         return list(unique.values()) if unique else rows
 
+    def stock_history(self, ticker: str, from_date: str, to_date: str) -> list[dict[str, Any]]:
+        """Return daily OHLCV points for one LuSE ticker in an explicit date window.
+
+        Mansa documents this endpoint as a Pro-tier feature. The returned
+        records retain the requested ticker and response currency/exchange.
+        """
+        for value in (from_date, to_date):
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                raise ValueError("History dates must use YYYY-MM-DD") from None
+        if from_date > to_date:
+            raise ValueError("from_date must not be later than to_date")
+        code = urllib.parse.quote(ticker.strip().upper(), safe="")
+        query = urllib.parse.urlencode({"from": from_date, "to": to_date, "order": "asc", "limit": 20000})
+        payload = self._get(f"/markets/exchanges/LUSE/stocks/{code}/history?{query}")
+        if not isinstance(payload, dict):
+            raise MansaAPIError(f"Unexpected history response for {ticker}")
+        data = payload.get("data", payload)
+        if isinstance(data, dict):
+            points = data.get("points") or data.get("history") or data.get("prices")
+            currency = data.get("currency")
+            exchange = data.get("exchange") or "LUSE"
+        else:
+            points, currency, exchange = data, None, "LUSE"
+        if not isinstance(points, list):
+            raise MansaAPIError(f"History response for {ticker} contains no daily points")
+        output = []
+        for point in points:
+            if not isinstance(point, dict):
+                continue
+            day = point.get("date") or point.get("trade_date") or point.get("as_of")
+            if not day:
+                continue
+            output.append({
+                **point, "ticker": ticker.strip().upper(), "date": str(day)[:10],
+                "as_of": str(day)[:10], "price": point.get("close") or point.get("adj_close"),
+                "currency": point.get("currency") or currency,
+                "exchange": point.get("exchange") or exchange,
+            })
+        return output
+
     def indices(self) -> list[dict[str, Any]]:
         return _records(self._get("/markets/exchanges/LUSE/indices"))
 
