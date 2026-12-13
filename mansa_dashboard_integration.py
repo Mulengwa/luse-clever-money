@@ -277,22 +277,56 @@ def main() -> int:
     parser.add_argument("--db", type=Path, default=Path("luse_history.sqlite3"))
     parser.add_argument("--dashboard", type=Path, default=Path("Clever_Money_LuSE_Excel_Dashboard.xlsx"))
     parser.add_argument("--base-url", default=os.getenv("MANSA_API_BASE_URL", "https://mansaapi.com/api/v1"))
+    parser.add_argument("--market-date", help="Retrieve historical daily stock observations for YYYY-MM-DD (Mansa Pro history endpoint)")
     args = parser.parse_args()
     client = MansaMarketClient(base_url=args.base_url)
     stocks, indices, markets, forex, errors = [], [], [], [], []
-    for label, fn, target in (("markets",client.markets,markets),("stocks",client.stocks,stocks),("indices",client.indices,indices),("forex",client.forex,forex)):
+    if args.market_date:
         try:
-            target.extend(fn())
+            datetime.strptime(args.market_date, "%Y-%m-%d")
+        except ValueError:
+            parser.error("--market-date must use YYYY-MM-DD")
+        try:
+            listed = client.stocks()
         except MansaAPIError as exc:
-            errors.append(f"{label}: {exc}")
+            listed = []
+            errors.append(f"stock list: {exc}")
+        if not listed:
+            errors.append("historical stocks: no LuSE ticker list was returned")
+        for item in listed:
+            ticker = str(item.get("ticker") or item.get("symbol") or item.get("code") or "").strip().upper()
+            if not ticker:
+                continue
+            try:
+                points = client.stock_history(ticker, args.market_date, args.market_date)
+                stocks.extend(points)
+            except MansaAPIError as exc:
+                errors.append(f"{ticker} history: {exc}")
+        # Do not mix today's live snapshots into a dated historical retrieval.
+    else:
+        for label, fn, target in (("markets",client.markets,markets),("stocks",client.stocks,stocks),("indices",client.indices,indices),("forex",client.forex,forex)):
+            try:
+                target.extend(fn())
+            except MansaAPIError as exc:
+                errors.append(f"{label}: {exc}")
     if not stocks and not indices and not markets and not forex:
-        print("FAILED: no Mansa endpoint returned data; " + "; ".join(errors))
+        # Persist the failed attempt for auditability without touching the workbook.
+        db.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(args.db) as con:
+            con.executescript(SCHEMA)
+            con.execute(
+                "INSERT INTO Mansa_Runs(retrieved_at_utc,status,endpoint_summary_json,error_message) VALUES(?,?,?,?,?)".replace("VALUES(?,?,?,?,?)","VALUES(?,?,?,?)"),
+                (datetime.now(timezone.utc).isoformat(), "FAILED",
+                 json.dumps({"market_date": args.market_date, "stocks": 0, "indices": 0, "markets": 0, "forex": 0}),
+                 "; ".join(errors) or "No records returned")
+            )
+        print("FAILED: no Mansa records retrieved; " + "; ".join(errors))
         return 2
     run_id, results = persist(args.db, stocks, indices, markets, forex, errors)
     update_workbook(args.dashboard, results, datetime.now(timezone.utc).isoformat())
     counts = {}
     for r in results: counts[r["status"]] = counts.get(r["status"],0)+1
-    print(json.dumps({"run_id":run_id,"retrieved_stocks":len(stocks),"retrieved_indices":len(indices),
+    print(json.dumps({"run_id":run_id,"requested_market_date":args.market_date,"retrieved_market_dates":sorted({str(x.get("date") or x.get("as_of") or "")[:10] for x in stocks}),"retrieved_stocks":len(stocks),"retrieved_indices":len(indices),
                       "retrieved_markets":len(markets),"retrieved_forex":len(forex),"reconciliation":counts,
                       "api_errors":errors,"approved_for_calculation":0},indent=2))
     return 1 if errors else 0
