@@ -79,7 +79,7 @@ if "%MANSA_DATE%"=="" (
   echo A date is required for historical retrieval.
   goto :historical_date
 )
-%PYTHON% -c "from datetime import date,datetime; d=datetime.strptime('%MANSA_DATE%','%%Y-%%m-%%d').date(); raise SystemExit(1 if d > date.today() else 0)" >nul 2>nul
+%PYTHON% -c "import os; from datetime import date,datetime; d=datetime.strptime(os.environ['MANSA_DATE'],'%%Y-%%m-%%d').date(); raise SystemExit(1 if d > date.today() else 0)" >nul 2>nul
 if errorlevel 1 (
   echo Invalid date, or date is in the future. Use a real historical date in YYYY-MM-DD format.
   goto :historical_date
