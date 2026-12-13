@@ -61,6 +61,14 @@ The script prints the latest report date and the location of the refreshed datab
 
 Do not delete `luse_history.sqlite3`; it is the historical archive. If the same date is imported again, the latest calculation replaces that date/ticker record rather than adding a duplicate.
 
+## Mansa retrieval and reconciliation
+
+The Windows launcher runs the LuSE refresh first and then the separate Mansa integration. Set the Windows environment variable `MANSA_API_TOKEN` before running it; do not store the key in source files.
+
+When prompted for a market date, enter a date such as `2026-12-11` to request that exact historical session. Leave it blank only when you want the latest Mansa snapshot. Historical requests use Mansa's per-stock `/markets/exchanges/LUSE/stocks/{ticker}/history` endpoint with identical `from` and `to` dates. Mansa documents this history endpoint as Pro-tier; an account without access, or an API rate limit, will be reported as a failed/partial retrieval. A later live snapshot is never relabelled as a historical date.
+
+The Mansa reconciliation sheet is refreshed only after at least one Mansa dataset is retrieved and persisted. If retrieval fails, the prior sheet is left intact and the command exits non-zero; check the run record in `Mansa_Runs`. Retrieved Mansa records remain quarantined, with `approved_for_calculation=0`; they are not written to `PowerBI_Prices` and do not alter either LASI scenario.
+
 ## Optional separate output copy
 
 To create a separate copy while also refreshing the dashboard:
