@@ -315,7 +315,7 @@ def main() -> int:
         with sqlite3.connect(args.db) as con:
             con.executescript(SCHEMA)
             con.execute(
-                "INSERT INTO Mansa_Runs(retrieved_at_utc,status,endpoint_summary_json,error_message) VALUES(?,?,?,?,?)".replace("VALUES(?,?,?,?,?)","VALUES(?,?,?,?)"),
+                "INSERT INTO Mansa_Runs(retrieved_at_utc,status,endpoint_summary_json,error_message) VALUES(?,?,?,?)",
                 (datetime.now(timezone.utc).isoformat(), "FAILED",
                  json.dumps({"market_date": args.market_date, "stocks": 0, "indices": 0, "markets": 0, "forex": 0}),
                  "; ".join(errors) or "No records returned")
