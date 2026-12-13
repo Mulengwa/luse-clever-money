@@ -36,6 +36,22 @@ class MansaClientTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(h.get("Authorization") == "Bearer test-secret" for _, h, _ in calls))
 
+    def test_historical_stock_endpoint_uses_exact_date_window(self):
+        calls = []
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            return FakeResponse({"data": {"currency": "ZMW", "exchange": "LUSE", "points": [
+                {"date": "2026-12-11", "close": 2.75, "volume": 1234}
+            ]}})
+        client = MansaMarketClient(token="test-secret", opener=opener)
+        rows = client.stock_history("PUMA", "2026-12-11", "2026-12-11")
+        self.assertEqual(rows[0]["ticker"], "PUMA")
+        self.assertEqual(rows[0]["as_of"], "2026-12-11")
+        self.assertEqual(rows[0]["price"], 2.75)
+        self.assertEqual(rows[0]["currency"], "ZMW")
+        self.assertIn("from=2026-12-11", calls[0])
+        self.assertIn("to=2026-12-11", calls[0])
+
     def test_missing_token_fails_closed(self):
         with self.assertRaisesRegex(MansaAPIError, "not configured"):
             MansaMarketClient(token="").markets()
